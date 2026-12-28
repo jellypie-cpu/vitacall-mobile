@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -14,10 +13,13 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import { Ionicons } from '@expo/vector-icons';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { MainTabParamList } from '../types/navigation';
 import { useAuthStore } from '../store/authStore';
 import { useRequestStore } from '../store/requestStore';
+import { useToastStore } from '../store/toastStore';
+import { useConfirmStore } from '../store/confirmStore';
 import { UrgencyLevel } from '../types/models';
 import { validateCheckupInput } from '../utils/validators';
 import { mergeGpsIntoLandmark } from '../utils/helpers';
@@ -59,8 +61,16 @@ const URGENCY_COLORS: Record<UrgencyLevel, { activeBg: string; softBg: string; b
 
 export function RequestCheckupScreen({ navigation }: Props) {
   const user = useAuthStore((s) => s.user);
+  const requests = useRequestStore((s) => s.requests);
   const submitCheckup = useRequestStore((s) => s.submitCheckup);
   const submitting = useRequestStore((s) => s.submitting);
+
+  const activeRequest = requests.find(
+    (r) =>
+      (!user || r.userId === user.id) &&
+      r.status.toLowerCase() !== 'completed' &&
+      r.status.toLowerCase() !== 'cancelled'
+  );
 
   const [urgency, setUrgency] = useState<UrgencyLevel>('moderate');
   const [symptoms, setSymptoms] = useState<string[]>([]);
@@ -111,12 +121,7 @@ export function RequestCheckupScreen({ navigation }: Props) {
     }
   };
 
-  const handleSubmit = async () => {
-    const check = validateCheckupInput({ symptoms, boardingHouse, address });
-    if (!check.valid) {
-      setError(check.error ?? 'Please complete all required fields.');
-      return;
-    }
+  const performSubmit = async () => {
     setError(null);
     try {
       await submitCheckup({
@@ -135,12 +140,52 @@ export function RequestCheckupScreen({ navigation }: Props) {
       setSymptoms([]);
       setSymptomDetails('');
       setTemperature('');
-      Alert.alert('Request Submitted', 'Your checkup request is now in the Doctor triage queue.', [
-        { text: 'View Dashboard', onPress: () => navigation.navigate('Dashboard') },
-      ]);
+      useToastStore
+        .getState()
+        .showPopup(
+          'Request Submitted',
+          'Your off-site checkup request is now in the Doctor triage queue.',
+          'success'
+        );
+      navigation.navigate('Dashboard');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Submission failed.');
     }
+  };
+
+  const handleSubmit = async () => {
+    const check = validateCheckupInput({ symptoms, boardingHouse, address });
+    if (!check.valid) {
+      setError(check.error ?? 'Please complete all required fields.');
+      return;
+    }
+
+    if (activeRequest) {
+      const statusLabel = activeRequest.status.replace(/_/g, ' ');
+      useConfirmStore.getState().openConfirm({
+        title: 'Pending Request Reminder',
+        message: `You already have an active checkup request (${activeRequest.id} • ${statusLabel}). Are you sure you want to submit another request?`,
+        cancelLabel: 'View Existing',
+        confirmLabel: 'Submit Anyway',
+        tone: 'warning',
+        onCancel: () =>
+          navigation.navigate('Dashboard', {
+            screen: 'RequestDetail',
+            params: { requestId: activeRequest.id },
+          }),
+        onConfirm: () => void performSubmit(),
+      });
+      return;
+    }
+
+    useConfirmStore.getState().openConfirm({
+      title: 'Submit Checkup Request',
+      message: `Send an off-site health checkup request (${urgency.toUpperCase()} urgency) to the USTP Campus Health Center?`,
+      cancelLabel: 'Review',
+      confirmLabel: 'Submit Request',
+      tone: 'primary',
+      onConfirm: () => void performSubmit(),
+    });
   };
 
   return (
@@ -149,11 +194,40 @@ export function RequestCheckupScreen({ navigation }: Props) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <Text style={styles.title}>Request Off-Site Health Checkup</Text>
         <Text style={styles.subtitle}>
           USTP Villanueva Health Personnel will visit your boarding house.
         </Text>
+
+        {activeRequest ? (
+          <View style={styles.pendingReminder} testID="pending-request-reminder">
+            <View style={styles.reminderHeader}>
+              <Ionicons name="time-outline" size={18} color={COLORS.warning} />
+              <Text style={styles.reminderTitle}>Active Checkup Request Pending</Text>
+            </View>
+            <Text style={styles.reminderBody}>
+              You currently have an ongoing request ({activeRequest.id} •{' '}
+              {activeRequest.status.replace(/_/g, ' ')}). You can track its live status or submit a
+              new one only if your condition changed.
+            </Text>
+            <Pressable
+              style={({ pressed }) => [styles.reminderBtn, pressed && styles.pressed]}
+              onPress={() =>
+                navigation.navigate('Dashboard', {
+                  screen: 'RequestDetail',
+                  params: { requestId: activeRequest.id },
+                })
+              }
+            >
+              <Text style={styles.reminderBtnText}>Track {activeRequest.id}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {error ? (
           <View style={styles.errorBox}>
@@ -297,9 +371,14 @@ export function RequestCheckupScreen({ navigation }: Props) {
         />
 
         <Pressable
-          style={[styles.submitBtn, submitting && styles.disabled]}
-          onPress={handleSubmit}
+          style={({ pressed }) => [
+            styles.submitBtn,
+            submitting && styles.disabled,
+            pressed && styles.pressed,
+          ]}
+          onPress={() => void handleSubmit()}
           disabled={submitting}
+          testID="submit-checkup-button"
         >
           {submitting ? (
             <ActivityIndicator color="#FFFFFF" />
@@ -395,5 +474,30 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   disabled: { opacity: 0.65 },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
   submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  pendingReminder: {
+    backgroundColor: COLORS.warningSoft,
+    borderWidth: 1,
+    borderColor: COLORS.gold,
+    borderRadius: 14,
+    padding: 14,
+    gap: 8,
+    marginBottom: 4,
+  },
+  reminderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  reminderTitle: { fontSize: 14, fontWeight: '800', color: COLORS.navy },
+  reminderBody: { fontSize: 12, color: COLORS.navyLight, lineHeight: 18 },
+  reminderBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  reminderBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 });

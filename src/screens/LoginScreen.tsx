@@ -11,9 +11,11 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AuthStackParamList } from '../types/navigation';
 import { useAuthStore } from '../store/authStore';
+import { useToastStore } from '../store/toastStore';
 import { validateEmail, validatePassword } from '../utils/validators';
 import { COLORS } from '../constants/theme';
 
@@ -45,6 +47,10 @@ export function LoginScreen({ navigation }: Props) {
     setFieldError(null);
     try {
       await login(email, password);
+      const loggedIn = useAuthStore.getState().user;
+      useToastStore
+        .getState()
+        .showPopup('Welcome back', `Signed in as ${loggedIn?.name ?? email.trim()}.`, 'success');
     } catch {
       // Server error is displayed from store
     }
@@ -60,6 +66,9 @@ export function LoginScreen({ navigation }: Props) {
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.brand}>
+          <View style={styles.brandBadge}>
+            <Ionicons name="medkit" size={28} color={COLORS.gold} />
+          </View>
           <Text style={styles.logo}>
             Vita<Text style={styles.logoAccent}>Call</Text>
           </Text>
@@ -113,7 +122,11 @@ export function LoginScreen({ navigation }: Props) {
           </View>
 
           <Pressable
-            style={[styles.primaryBtn, isSubmitting && styles.disabledBtn]}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              isSubmitting && styles.disabledBtn,
+              pressed && styles.pressed,
+            ]}
             onPress={handleLogin}
             disabled={isSubmitting}
             testID="login-submit-button"
@@ -126,19 +139,37 @@ export function LoginScreen({ navigation }: Props) {
           </Pressable>
 
           <View style={styles.linksRow}>
-            <Pressable onPress={() => navigation.navigate('Register')}>
+            <Pressable
+              style={({ pressed }) => pressed && styles.pressed}
+              onPress={() => navigation.navigate('Register')}
+            >
               <Text style={styles.linkText}>Register as Boarding Student</Text>
             </Pressable>
           </View>
         </View>
 
-        <Pressable
-          style={styles.secondaryBtn}
-          onPress={() => navigation.navigate('PublicVerify')}
-          testID="public-verify-button"
-        >
-          <Text style={styles.secondaryBtnText}>Scan / Verify Medical Certificate (Public)</Text>
-        </Pressable>
+        <View style={styles.verifyCard}>
+          <View style={styles.verifyHeader}>
+            <View style={styles.verifyIconWrap}>
+              <Ionicons name="qr-code-outline" size={20} color={COLORS.navy} />
+            </View>
+            <View style={styles.verifyTextCol}>
+              <Text style={styles.verifyTitle}>Instant Certificate Verification</Text>
+              <Text style={styles.verifySubtitle}>
+                No login required. Scan a QR code or enter a verification code to confirm
+                authenticity.
+              </Text>
+            </View>
+          </View>
+          <Pressable
+            style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+            onPress={() => navigation.navigate('PublicVerify')}
+            testID="public-verify-button"
+          >
+            <Ionicons name="shield-checkmark-outline" size={18} color={COLORS.navy} />
+            <Text style={styles.secondaryBtnText}>Scan / Verify Medical Certificate</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -154,12 +185,27 @@ const styles = StyleSheet.create({
   },
   brand: {
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    marginBottom: 4,
+  },
+  brandBadge: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    backgroundColor: COLORS.navy,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 4,
   },
   logo: {
     fontSize: 34,
     fontWeight: '800',
     color: COLORS.navy,
+    letterSpacing: -0.5,
   },
   logoAccent: {
     color: COLORS.gold,
@@ -171,11 +217,16 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: COLORS.card,
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: 18,
+    padding: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
     gap: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 3,
   },
   heading: {
     fontSize: 20,
@@ -257,17 +308,62 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.985 }],
+  },
+  verifyCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  verifyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  verifyIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: COLORS.goldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  verifyTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.navy,
+  },
+  verifySubtitle: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    lineHeight: 17,
+  },
   secondaryBtn: {
-    borderWidth: 1.5,
-    borderColor: COLORS.navy,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.gold,
     paddingVertical: 13,
     borderRadius: 12,
     alignItems: 'center',
-    backgroundColor: COLORS.card,
   },
   secondaryBtnText: {
     color: COLORS.navy,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

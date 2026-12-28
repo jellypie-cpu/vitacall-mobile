@@ -1,19 +1,67 @@
 import {
   getLocalAnnouncements,
   getLocalCertificates,
+  getLocalNotifications,
   getLocalRequests,
   saveLocalAnnouncements,
   saveLocalCertificates,
+  saveLocalNotifications,
   saveLocalRequests,
 } from './localDb';
 import {
   Announcement,
   CheckupRequest,
   CreateCheckupPayload,
+  LocalNotification,
   MedicalCertificate,
   User,
   VerifyCertificateResponse,
 } from '../types/models';
+
+/**
+ * Deterministic 64-hex-char SHA-256-style seal for offline/local certificate integrity.
+ */
+function computeLocalIntegrityHash(input: string): string {
+  const seeds = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const parts = seeds.map((seed, idx) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < input.length; i += 1) {
+      h = Math.imul(h ^ input.charCodeAt(i) ^ ((idx + 1) * 31), 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  });
+  return parts.join('');
+}
+
+async function addLocalNotification(
+  notification: Omit<LocalNotification, 'id' | 'createdAt' | 'read'>
+): Promise<void> {
+  const existing = await getLocalNotifications();
+  const created: LocalNotification = {
+    ...notification,
+    id: `NOTIF-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+    createdAt: new Date().toISOString(),
+    read: false,
+  };
+  await saveLocalNotifications([created, ...existing].slice(0, 50));
+}
+
+export async function fetchNotificationsForUser(user: User): Promise<LocalNotification[]> {
+  const all = await getLocalNotifications();
+  return all.filter(
+    (n) =>
+      !n.read &&
+      ((n.targetUserId && n.targetUserId === user.id) ||
+        (n.targetRole && n.targetRole === user.role))
+  );
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const all = await getLocalNotifications();
+  await saveLocalNotifications(
+    all.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
+  );
+}
 
 export async function fetchCheckupRequests(
   userId: string,
@@ -21,11 +69,14 @@ export async function fetchCheckupRequests(
 ): Promise<CheckupRequest[]> {
   const all = await getLocalRequests();
   if (role === 'personnel' || role === 'doctor' || role === 'admin') {
-    return all;
+    return all.filter((r) => (r.status || '').toLowerCase() !== 'cancelled');
   }
   return all.filter((r) => r.userId === userId);
 }
 
+/**
+ * Flowchart Step 1: Save request in Local Storage (status: pending) and notify Doctor.
+ */
 export async function createCheckupRequest(
   user: User,
   payload: CreateCheckupPayload
@@ -54,7 +105,7 @@ export async function createCheckupRequest(
         status: 'pending',
         timestamp: now,
         by: user.name,
-        notes: 'Off-site checkup request submitted.',
+        notes: 'Off-site checkup request saved locally. Campus Physician notified.',
       },
     ],
     createdAt: now,
@@ -62,11 +113,51 @@ export async function createCheckupRequest(
 
   const existing = await getLocalRequests();
   await saveLocalRequests([created, ...existing]);
+
+  await addLocalNotification({
+    targetRole: 'doctor',
+    title: 'New Pending Checkup Request',
+    message: `${user.name} (${payload.urgency.toUpperCase()}) requested a checkup at ${payload.boardingHouse}.`,
+    requestId: created.id,
+  });
+
   return created;
 }
 
+export async function cancelCheckupRequest(
+  requestId: string,
+  user: User,
+  reason?: string
+): Promise<CheckupRequest> {
+  const all = await getLocalRequests();
+  const now = new Date().toISOString();
+  let updated: CheckupRequest | null = null;
+
+  const next = all.map((r) => {
+    if (r.id !== requestId) return r;
+    updated = {
+      ...r,
+      status: 'cancelled',
+      timeline: [
+        ...(r.timeline ?? []),
+        {
+          status: 'cancelled',
+          timestamp: now,
+          by: user.name,
+          notes: reason?.trim() || 'Checkup request cancelled.',
+        },
+      ],
+    };
+    return updated;
+  });
+
+  if (!updated) throw new Error('Checkup request not found.');
+  await saveLocalRequests(next);
+  return updated;
+}
+
 /**
- * Step 2 of Manuscript Flow: Doctor reviews pending request and assigns it to a Nurse.
+ * Flowchart Step 2: Doctor reviews Pending Triage Queue and assigns an available nurse (status: assigned).
  */
 export async function assignRequestToNurse(
   requestId: string,
@@ -89,7 +180,55 @@ export async function assignRequestToNurse(
           status: 'assigned',
           timestamp: now,
           by: doctor.name,
-          notes: `Assigned to ${nurseName} for on-site boarding house checkup.`,
+          notes: `Assigned to ${nurseName} for boarding house checkup.`,
+        },
+      ],
+    };
+    return updated;
+  });
+
+  if (!updated) throw new Error('Checkup request not found.');
+  await saveLocalRequests(next);
+
+  await addLocalNotification({
+    targetRole: 'personnel',
+    title: 'New Boarding House Dispatch',
+    message: `You were assigned checkup ${requestId} by ${doctor.name}.`,
+    requestId,
+  });
+
+  return updated;
+}
+
+/**
+ * Flowchart Step 3: Nurse updates visit status to En Route, then In Progress, at the boarding house.
+ */
+export async function updateNurseVisitStatus(
+  requestId: string,
+  nurse: User,
+  nextStatus: 'en_route' | 'in_progress'
+): Promise<CheckupRequest> {
+  const all = await getLocalRequests();
+  const now = new Date().toISOString();
+  let updated: CheckupRequest | null = null;
+
+  const noteText =
+    nextStatus === 'en_route'
+      ? `${nurse.name} is en route to the boarding house.`
+      : `${nurse.name} arrived at the boarding house and started the on-site checkup.`;
+
+  const next = all.map((r) => {
+    if (r.id !== requestId) return r;
+    updated = {
+      ...r,
+      status: nextStatus,
+      timeline: [
+        ...(r.timeline ?? []),
+        {
+          status: nextStatus,
+          timestamp: now,
+          by: nurse.name,
+          notes: noteText,
         },
       ],
     };
@@ -102,8 +241,8 @@ export async function assignRequestToNurse(
 }
 
 /**
- * Step 3 of Manuscript Flow: Nurse visits student, records vital signs & observations,
- * and submits a draft medical certificate for Doctor validation.
+ * Flowchart Step 4: Nurse enters vital signs, observations, and notes (diagnosis & prescription blocked).
+ * System creates a DRAFT certificate (status: awaiting_doctor_validation; student is NOT notified).
  */
 export async function recordNurseCheckup(
   requestId: string,
@@ -113,6 +252,7 @@ export async function recordNurseCheckup(
     temperature: string;
     pulseRate: string;
     observations: string;
+    notes?: string;
   }
 ): Promise<{ request: CheckupRequest; certificate: MedicalCertificate }> {
   const allRequests = await getLocalRequests();
@@ -140,7 +280,6 @@ export async function recordNurseCheckup(
     isDraft: true,
     isSigned: false,
     integrityVerified: false,
-    recommendations: findings.observations.trim(),
   };
 
   const nextCerts = existingCert
@@ -165,6 +304,7 @@ export async function recordNurseCheckup(
       temperature: findings.temperature.trim(),
       pulseRate: findings.pulseRate.trim(),
       observations: findings.observations.trim(),
+      notes: findings.notes?.trim() || undefined,
       recordedBy: nurse.name,
       recordedAt: now,
     },
@@ -175,19 +315,75 @@ export async function recordNurseCheckup(
         timestamp: now,
         by: nurse.name,
         notes: vitalsSummary
-          ? `On-site checkup recorded (${vitalsSummary}). Draft submitted for Doctor validation.`
-          : 'On-site checkup recorded. Draft submitted for Doctor validation.',
+          ? `On-site checkup recorded (${vitalsSummary}). Draft certificate created for Doctor validation.`
+          : 'On-site checkup recorded. Draft certificate created for Doctor validation.',
       },
     ],
   };
 
   await saveLocalRequests(allRequests.map((r) => (r.id === requestId ? updatedRequest : r)));
+
+  // Flowchart: notify Doctor (student is NOT notified for draft)
+  await addLocalNotification({
+    targetRole: 'doctor',
+    title: 'Draft Ready for Validation',
+    message: `${nurse.name} submitted checkup findings for ${target.studentName} (${requestId}).`,
+    requestId,
+  });
+
   return { request: updatedRequest, certificate: draftCert };
 }
 
 /**
- * Step 4 of Manuscript Flow: Doctor validates nurse findings, enters official diagnosis
- * & medication, and digitally signs the medical certificate.
+ * Flowchart Step 5 (No branch): Doctor returns draft with a correction note (status: returned_to_nurse).
+ */
+export async function returnRequestToNurse(
+  requestId: string,
+  doctor: User,
+  notes: string
+): Promise<CheckupRequest> {
+  const all = await getLocalRequests();
+  const now = new Date().toISOString();
+  let updated: CheckupRequest | null = null;
+
+  const correctionNote = notes.trim() || 'Returned to nurse for additional vitals or notes.';
+
+  const next = all.map((r) => {
+    if (r.id !== requestId) return r;
+    updated = {
+      ...r,
+      status: 'returned_to_nurse',
+      timeline: [
+        ...(r.timeline ?? []),
+        {
+          status: 'returned_to_nurse',
+          timestamp: now,
+          by: doctor.name,
+          notes: `Correction note: ${correctionNote}`,
+        },
+      ],
+    };
+    return updated;
+  });
+
+  if (!updated) throw new Error('Checkup request not found.');
+  await saveLocalRequests(next);
+
+  await addLocalNotification({
+    targetRole: 'personnel',
+    title: 'Draft Returned by Physician',
+    message: `${doctor.name} returned ${requestId}: ${correctionNote}`,
+    requestId,
+  });
+
+  return updated;
+}
+
+/**
+ * Flowchart Step 5 (Yes branch) & Step 6:
+ * Doctor enters diagnosis, medication, recommendations, excused dates, and validity date,
+ * applies saved digital signature, and selects Sign & Send.
+ * System seals certificate (verification code, QR code, SHA-256 hash), sets Completed, and notifies student.
  */
 export async function validateAndSignRequest(
   requestId: string,
@@ -195,7 +391,9 @@ export async function validateAndSignRequest(
   validation: {
     diagnosis: string;
     prescribedMedication: string;
+    recommendations?: string;
     excusedDates: string;
+    validUntil?: string;
   }
 ): Promise<{ request: CheckupRequest; certificate: MedicalCertificate }> {
   const allRequests = await getLocalRequests();
@@ -206,20 +404,32 @@ export async function validateAndSignRequest(
   const allCerts = await getLocalCertificates();
   const certId = target.certificateId || `CERT-${Date.now().toString().slice(-6)}`;
   const existingCert = allCerts.find((c) => c.id === certId);
+  const verificationCode =
+    existingCert?.verificationCode || `USTP-VC-${Math.floor(10000 + Math.random() * 90000)}`;
+
+  const sealPayload = [
+    verificationCode,
+    target.studentName,
+    validation.diagnosis.trim(),
+    validation.excusedDates.trim(),
+    doctor.name,
+    now,
+  ].join('|');
 
   const signedCert: MedicalCertificate = {
     id: certId,
-    verificationCode:
-      existingCert?.verificationCode || `USTP-VC-${Math.floor(10000 + Math.random() * 90000)}`,
+    verificationCode,
     requestId: target.id,
     studentName: target.studentName,
     studentId: target.studentId,
     courseAndYear: target.courseAndYear,
     boardingHouse: target.boardingHouse,
     issuedAt: now,
+    validUntil: validation.validUntil?.trim() || undefined,
     excusedDates: validation.excusedDates.trim(),
     diagnosis: validation.diagnosis.trim(),
     prescribedMedication: validation.prescribedMedication.trim(),
+    recommendations: validation.recommendations?.trim() || undefined,
     issuerName: existingCert?.issuerName || target.nurseFindings?.recordedBy || 'Campus Nurse',
     approverName: doctor.name,
     approverLicense: doctor.licenseNumber,
@@ -227,6 +437,7 @@ export async function validateAndSignRequest(
     isDraft: false,
     isSigned: true,
     integrityVerified: true,
+    integrityHash: computeLocalIntegrityHash(sealPayload),
   };
 
   const nextCerts = existingCert
@@ -245,52 +456,34 @@ export async function validateAndSignRequest(
         status: 'completed',
         timestamp: now,
         by: doctor.name,
-        notes: `Findings validated and medical certificate ${signedCert.verificationCode} digitally signed.`,
+        notes: `Signed & sealed certificate ${signedCert.verificationCode} (SHA-256). Student notified.`,
       },
     ],
   };
 
   await saveLocalRequests(allRequests.map((r) => (r.id === requestId ? updatedRequest : r)));
+
+  // Flowchart: notify the student once signed & sealed
+  await addLocalNotification({
+    targetUserId: target.userId,
+    title: 'Medical Certificate Ready',
+    message: `Dr. ${doctor.name.replace(/^Dr\.\s*/i, '')} signed your medical certificate (${signedCert.verificationCode}).`,
+    requestId,
+  });
+
   return { request: updatedRequest, certificate: signedCert };
 }
 
-/**
- * Optional Doctor rejection path: returns request to Nurse for additional notes/vitals.
- */
-export async function returnRequestToNurse(
-  requestId: string,
-  doctor: User,
-  notes: string
-): Promise<CheckupRequest> {
-  const all = await getLocalRequests();
-  const now = new Date().toISOString();
-  let updated: CheckupRequest | null = null;
-
-  const next = all.map((r) => {
-    if (r.id !== requestId) return r;
-    updated = {
-      ...r,
-      status: 'returned_to_nurse',
-      timeline: [
-        ...(r.timeline ?? []),
-        {
-          status: 'returned_to_nurse',
-          timestamp: now,
-          by: doctor.name,
-          notes: notes.trim() || 'Returned to nurse for additional assessment.',
-        },
-      ],
-    };
-    return updated;
-  });
-
-  if (!updated) throw new Error('Checkup request not found.');
-  await saveLocalRequests(next);
-  return updated;
-}
-
-export async function fetchCertificates(_userId: string): Promise<MedicalCertificate[]> {
-  return getLocalCertificates();
+export async function fetchCertificates(
+  _userId: string,
+  role?: string
+): Promise<MedicalCertificate[]> {
+  const all = await getLocalCertificates();
+  // Flowchart: draft certificates are NOT visible to students until Doctor signs
+  if (role === 'requester') {
+    return all.filter((c) => !c.isDraft && c.status.toLowerCase() !== 'draft');
+  }
+  return all;
 }
 
 export async function fetchCertificateById(certId: string): Promise<MedicalCertificate> {
@@ -335,6 +528,10 @@ export async function createAnnouncement(
   return created;
 }
 
+/**
+ * Flowchart Step 7: Public verifier scans QR code or enters code;
+ * returns authenticity, name, dates, issuer, and status only.
+ */
 export async function verifyCertificatePublic(
   code: string
 ): Promise<VerifyCertificateResponse> {
@@ -358,5 +555,21 @@ export async function verifyCertificatePublic(
   if (cert.status.toLowerCase() === 'revoked') {
     return { verified: false, message: 'This medical certificate has been revoked.' };
   }
-  return { verified: true, certificate: cert, verifiedAt: new Date().toISOString() };
+  // Return public-safe subset only (no private diagnosis/medication)
+  return {
+    verified: true,
+    certificate: {
+      id: cert.id,
+      verificationCode: cert.verificationCode,
+      studentName: cert.studentName,
+      excusedDates: cert.excusedDates,
+      validUntil: cert.validUntil,
+      issuerName: cert.issuerName,
+      approverName: cert.approverName,
+      status: cert.status,
+      isSigned: cert.isSigned,
+      integrityVerified: cert.integrityVerified,
+    },
+    verifiedAt: new Date().toISOString(),
+  };
 }

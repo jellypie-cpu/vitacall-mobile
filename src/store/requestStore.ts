@@ -3,18 +3,23 @@ import {
   Announcement,
   CheckupRequest,
   CreateCheckupPayload,
+  LocalNotification,
   MedicalCertificate,
 } from '../types/models';
 import {
   assignRequestToNurse,
+  cancelCheckupRequest,
   createAnnouncement,
   createCheckupRequest,
   fetchAnnouncements,
   fetchCertificates,
   fetchCheckupRequests,
+  fetchNotificationsForUser,
+  markNotificationRead,
   recordNurseCheckup,
   returnRequestToNurse,
   revokeCertificate,
+  updateNurseVisitStatus,
   validateAndSignRequest,
 } from '../services/clinicalService';
 import { useAuthStore } from './authStore';
@@ -29,6 +34,7 @@ interface RequestState {
   requests: CheckupRequest[];
   certificates: MedicalCertificate[];
   announcements: Announcement[];
+  notifications: LocalNotification[];
   loading: boolean;
   submitting: boolean;
   error: string | null;
@@ -37,7 +43,12 @@ interface RequestState {
   cacheHitCount: number;
   fetchDashboardData: (forceRefresh?: boolean) => Promise<void>;
   submitCheckup: (payload: CreateCheckupPayload) => Promise<CheckupRequest>;
+  cancelRequest: (requestId: string, reason?: string) => Promise<CheckupRequest>;
   assignNurse: (requestId: string, nurseName: string) => Promise<CheckupRequest>;
+  setVisitStatus: (
+    requestId: string,
+    nextStatus: 'en_route' | 'in_progress'
+  ) => Promise<CheckupRequest>;
   submitNurseAssessment: (
     requestId: string,
     findings: {
@@ -45,6 +56,7 @@ interface RequestState {
       temperature: string;
       pulseRate: string;
       observations: string;
+      notes?: string;
     }
   ) => Promise<{ request: CheckupRequest; certificate: MedicalCertificate }>;
   validateAndSign: (
@@ -52,12 +64,15 @@ interface RequestState {
     validation: {
       diagnosis: string;
       prescribedMedication: string;
+      recommendations?: string;
       excusedDates: string;
+      validUntil?: string;
     }
   ) => Promise<{ request: CheckupRequest; certificate: MedicalCertificate }>;
   returnToNurse: (requestId: string, notes: string) => Promise<CheckupRequest>;
   postAnnouncement: (title: string, message: string) => Promise<Announcement>;
   revokeCert: (certId: string) => Promise<MedicalCertificate>;
+  dismissNotification: (notificationId: string) => Promise<void>;
   reset: () => void;
 }
 
@@ -65,6 +80,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   requests: [],
   certificates: [],
   announcements: [],
+  notifications: [],
   loading: false,
   submitting: false,
   error: null,
@@ -91,15 +107,17 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     set({ loading: true, error: null });
     const start = Date.now();
     try {
-      const [requests, certificates, announcements] = await Promise.all([
+      const [requests, certificates, announcements, notifications] = await Promise.all([
         fetchCheckupRequests(user.id, user.role),
-        fetchCertificates(user.id),
+        fetchCertificates(user.id, user.role),
         fetchAnnouncements().catch(() => [] as Announcement[]),
+        fetchNotificationsForUser(user).catch(() => [] as LocalNotification[]),
       ]);
       set({
         requests,
         certificates,
         announcements,
+        notifications,
         loading: false,
         error: null,
         lastFetchedAt: Date.now(),
@@ -136,12 +154,51 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     }
   },
 
+  cancelRequest: async (requestId, reason) => {
+    const user = useAuthStore.getState().user;
+    if (!user) throw new Error('Not signed in.');
+    set({ submitting: true, error: null });
+    try {
+      const updated = await cancelCheckupRequest(requestId, user, reason);
+      set((state) => ({
+        requests:
+          user.role === 'requester'
+            ? state.requests.map((r) => (r.id === requestId ? updated : r))
+            : state.requests.filter((r) => r.id !== requestId),
+        submitting: false,
+        lastFetchedAt: Date.now(),
+      }));
+      return updated;
+    } catch (err: unknown) {
+      set({ submitting: false });
+      throw err;
+    }
+  },
+
   assignNurse: async (requestId, nurseName) => {
     const doctor = useAuthStore.getState().user;
     if (!doctor) throw new Error('Not signed in.');
     set({ submitting: true, error: null });
     try {
       const updated = await assignRequestToNurse(requestId, doctor, nurseName);
+      set((state) => ({
+        requests: state.requests.map((r) => (r.id === requestId ? updated : r)),
+        submitting: false,
+        lastFetchedAt: Date.now(),
+      }));
+      return updated;
+    } catch (err: unknown) {
+      set({ submitting: false });
+      throw err;
+    }
+  },
+
+  setVisitStatus: async (requestId, nextStatus) => {
+    const nurse = useAuthStore.getState().user;
+    if (!nurse) throw new Error('Not signed in.');
+    set({ submitting: true, error: null });
+    try {
+      const updated = await updateNurseVisitStatus(requestId, nurse, nextStatus);
       set((state) => ({
         requests: state.requests.map((r) => (r.id === requestId ? updated : r)),
         submitting: false,
@@ -244,11 +301,19 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     }
   },
 
+  dismissNotification: async (notificationId) => {
+    await markNotificationRead(notificationId);
+    set((state) => ({
+      notifications: state.notifications.filter((n) => n.id !== notificationId),
+    }));
+  },
+
   reset: () =>
     set({
       requests: [],
       certificates: [],
       announcements: [],
+      notifications: [],
       loading: false,
       submitting: false,
       error: null,

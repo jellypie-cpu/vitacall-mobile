@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { MedicalCertificate } from '../types/models';
 import { COLORS } from '../constants/theme';
 import { getCertificateBadge } from '../utils/helpers';
@@ -15,9 +16,23 @@ export const CertificateCard = React.memo(function CertificateCard({
   onPress,
 }: CertificateCardProps) {
   const badge = getCertificateBadge(item);
+  const accent =
+    badge.tone === 'success'
+      ? COLORS.success
+      : badge.tone === 'danger'
+      ? COLORS.danger
+      : COLORS.warning;
 
   return (
-    <Pressable style={styles.card} onPress={() => onPress(item)} testID={`cert-card-${item.id}`}>
+    <Pressable
+      style={({ pressed }) => [
+        styles.card,
+        { borderLeftColor: accent },
+        pressed && styles.pressed,
+      ]}
+      onPress={() => onPress(item)}
+      testID={`cert-card-${item.id}`}
+    >
       <View style={styles.row}>
         <Text style={styles.code}>{item.verificationCode}</Text>
         <StatusBadge label={badge.label} tone={badge.tone} />
@@ -26,9 +41,12 @@ export const CertificateCard = React.memo(function CertificateCard({
       {item.excusedDates ? (
         <Text style={styles.meta}>Excused: {item.excusedDates}</Text>
       ) : null}
-      <Text style={styles.meta}>
-        Physician: {item.approverName || 'Pending Doctor Validation'}
-      </Text>
+      <View style={styles.footer}>
+        <Text style={styles.meta} numberOfLines={1}>
+          Physician: {item.approverName || 'Pending Doctor Validation'}
+        </Text>
+        <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
+      </View>
     </Pressable>
   );
 });
@@ -37,11 +55,20 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 14,
-    padding: 16,
+    padding: 15,
     marginBottom: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderLeftWidth: 4,
     gap: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  pressed: {
+    opacity: 0.9,
   },
   row: {
     flexDirection: 'row',
@@ -49,9 +76,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   code: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
     color: COLORS.navy,
+    letterSpacing: 0.4,
   },
   name: {
     fontSize: 16,
@@ -59,7 +87,17 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   meta: {
+    flex: 1,
     fontSize: 13,
     color: COLORS.textMuted,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
 });

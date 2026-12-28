@@ -1,5 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Announcement, CheckupRequest, MedicalCertificate, User } from '../types/models';
+import {
+  Announcement,
+  CheckupRequest,
+  LocalNotification,
+  MedicalCertificate,
+  User,
+} from '../types/models';
 
 const KEYS = {
   USERS: 'vitacall_local_users_v1',
@@ -7,6 +13,7 @@ const KEYS = {
   REQUESTS: 'vitacall_local_requests_v1',
   CERTIFICATES: 'vitacall_local_certificates_v1',
   ANNOUNCEMENTS: 'vitacall_local_announcements_v1',
+  NOTIFICATIONS: 'vitacall_local_notifications_v1',
 } as const;
 
 export interface StoredLocalUser extends User {
@@ -227,4 +234,12 @@ export async function getLocalAnnouncements(): Promise<Announcement[]> {
 
 export async function saveLocalAnnouncements(items: Announcement[]): Promise<void> {
   await writeJson(KEYS.ANNOUNCEMENTS, items);
+}
+
+export async function getLocalNotifications(): Promise<LocalNotification[]> {
+  return readJson<LocalNotification[]>(KEYS.NOTIFICATIONS, []);
+}
+
+export async function saveLocalNotifications(items: LocalNotification[]): Promise<void> {
+  await writeJson(KEYS.NOTIFICATIONS, items);
 }

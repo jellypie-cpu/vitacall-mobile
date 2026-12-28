@@ -41,8 +41,20 @@ export interface NurseFindings {
   temperature?: string;
   pulseRate?: string;
   observations: string;
+  notes?: string;
   recordedBy: string;
   recordedAt: string;
+}
+
+export interface LocalNotification {
+  id: string;
+  targetRole?: UserRole;
+  targetUserId?: string;
+  title: string;
+  message: string;
+  requestId?: string;
+  createdAt: string;
+  read: boolean;
 }
 
 export interface CheckupRequest {

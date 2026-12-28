@@ -20,6 +20,5 @@ export type MainTabParamList = {
   Dashboard: NavigatorScreenParams<DashboardStackParamList> | undefined;
   RequestCheckup: undefined;
   CertificatesTab: NavigatorScreenParams<CertificatesStackParamList>;
-  VerifyQR: undefined;
   Profile: undefined;
 };

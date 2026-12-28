@@ -26,6 +26,9 @@
         "android.permission.ACCESS_COARSE_LOCATION"
       ]
     },
+    "web": {
+      "bundler": "metro"
+    },
     "plugins": [
       [
         "expo-camera",

@@ -14,6 +14,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AuthStackParamList } from '../types/navigation';
 import { useAuthStore } from '../store/authStore';
+import { useToastStore } from '../store/toastStore';
 import { validateEmail, validatePassword } from '../utils/validators';
 import { COLORS } from '../constants/theme';
 
@@ -72,6 +73,9 @@ export function RegisterScreen({ navigation }: Props) {
         landmark: landmark.trim(),
         privacyConsent,
       });
+      useToastStore
+        .getState()
+        .showPopup('Account Created', `Welcome to VitaCall, ${name.trim()}!`, 'success');
     } catch {
       // Handled via store error
     }

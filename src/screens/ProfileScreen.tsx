@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,6 +12,8 @@ import {
 } from 'react-native';
 import { useAuthStore } from '../store/authStore';
 import { useRequestStore } from '../store/requestStore';
+import { useToastStore } from '../store/toastStore';
+import { useConfirmStore } from '../store/confirmStore';
 import { COLORS } from '../constants/theme';
 
 export function ProfileScreen() {
@@ -35,34 +36,43 @@ export function ProfileScreen() {
         address: address.trim(),
         landmark: landmark.trim(),
       });
-      Alert.alert('Saved', 'Your boarding student profile has been updated.');
+      useToastStore
+        .getState()
+        .showPopup('Profile Saved', 'Your boarding student profile has been updated.', 'success');
     } catch (err: unknown) {
-      Alert.alert('Update Failed', err instanceof Error ? err.message : 'Could not save profile.');
+      useToastStore
+        .getState()
+        .showPopup(
+          'Update Failed',
+          err instanceof Error ? err.message : 'Could not save profile.',
+          'danger'
+        );
     }
   };
 
   const performLogout = async () => {
     resetRequests();
     await logout();
+    useToastStore.getState().showPopup('Signed Out', 'You have been signed out of VitaCall.', 'info');
   };
 
   const handleLogout = () => {
-    if (Platform.OS === 'web') {
-      if (window.confirm('Are you sure you want to sign out of VitaCall?')) {
-        void performLogout();
-      }
-      return;
-    }
-
-    Alert.alert('Sign Out', 'Are you sure you want to sign out of VitaCall?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: () => void performLogout(),
-      },
-    ]);
+    useConfirmStore.getState().openConfirm({
+      title: 'Sign Out',
+      message: 'Are you sure you want to sign out of VitaCall?',
+      cancelLabel: 'Stay Signed In',
+      confirmLabel: 'Sign Out',
+      tone: 'danger',
+      onConfirm: () => void performLogout(),
+    });
   };
+
+  const initials = (user?.name ?? 'U')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 
   return (
     <KeyboardAvoidingView
@@ -72,11 +82,25 @@ export function ProfileScreen() {
     >
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.headerCard}>
-        <Text style={styles.name}>{user?.name ?? 'User'}</Text>
-        <Text style={styles.email}>{user?.email}</Text>
-        <Text style={styles.role}>
-          Role: {user?.role?.toUpperCase()} {user?.studentId ? `• ID: ${user.studentId}` : ''}
-        </Text>
+        <View style={styles.headerTop}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initials || 'VC'}</Text>
+          </View>
+          <View style={styles.headerInfo}>
+            <Text style={styles.name}>{user?.name ?? 'User'}</Text>
+            <Text style={styles.email}>{user?.email}</Text>
+            <View style={styles.rolePill}>
+              <Text style={styles.role}>
+                {user?.role?.toUpperCase()}
+                {user?.studentId
+                  ? ` • ID: ${user.studentId}`
+                  : user?.licenseNumber
+                  ? ` • ${user.licenseNumber}`
+                  : ''}
+              </Text>
+            </View>
+          </View>
+        </View>
       </View>
 
       <View style={styles.formCard}>
@@ -120,13 +144,40 @@ const styles = StyleSheet.create({
   container: { padding: 16, backgroundColor: COLORS.bg, gap: 14, paddingBottom: 36 },
   headerCard: {
     backgroundColor: COLORS.navy,
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 18,
-    gap: 4,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  name: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  avatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: COLORS.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 19, fontWeight: '800', color: COLORS.navy },
+  headerInfo: { flex: 1, gap: 3 },
+  name: { fontSize: 19, fontWeight: '800', color: '#FFFFFF' },
   email: { fontSize: 13, color: '#CBD5E1' },
-  role: { fontSize: 12, color: COLORS.gold, fontWeight: '700', marginTop: 4 },
+  rolePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginTop: 4,
+  },
+  role: { fontSize: 11, color: COLORS.gold, fontWeight: '700' },
   formCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
