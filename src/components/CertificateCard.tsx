@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MedicalCertificate } from '../types/models';
 import { COLORS } from '../constants/theme';
+import { getCertificateBadge } from '../utils/helpers';
 import { StatusBadge } from './StatusBadge';
 
 interface CertificateCardProps {
@@ -13,18 +14,13 @@ export const CertificateCard = React.memo(function CertificateCard({
   item,
   onPress,
 }: CertificateCardProps) {
-  const tone =
-    item.status === 'valid' || item.status === 'issued'
-      ? 'success'
-      : item.status === 'revoked'
-      ? 'danger'
-      : 'warning';
+  const badge = getCertificateBadge(item);
 
   return (
     <Pressable style={styles.card} onPress={() => onPress(item)} testID={`cert-card-${item.id}`}>
       <View style={styles.row}>
         <Text style={styles.code}>{item.verificationCode}</Text>
-        <StatusBadge label={item.status} tone={tone} />
+        <StatusBadge label={badge.label} tone={badge.tone} />
       </View>
       <Text style={styles.name}>{item.studentName}</Text>
       {item.excusedDates ? (

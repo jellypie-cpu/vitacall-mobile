@@ -1,51 +1,73 @@
-import { apiRequest, deleteToken, saveToken } from './api';
-import { LoginResponse, RegisterPayload, User } from '../types/models';
+import {
+  getLocalSessionUid,
+  getLocalUsers,
+  saveLocalUsers,
+  setLocalSessionUid,
+  StoredLocalUser,
+} from './localDb';
+import { RegisterPayload, User } from '../types/models';
 
-export async function loginUser(email: string, password: string): Promise<LoginResponse> {
-  const res = await apiRequest<LoginResponse>('/api/auth/login', {
-    method: 'POST',
-    body: { email: email.trim(), password },
-    authenticated: false,
-  });
-  if (res.token) {
-    await saveToken(res.token);
+function stripPassword(u: StoredLocalUser): User {
+  const { password: _removed, ...safe } = u;
+  return safe;
+}
+
+export async function loginUser(email: string, password: string): Promise<User> {
+  const cleanEmail = email.trim().toLowerCase();
+  const users = await getLocalUsers();
+  const found = users.find(
+    (u) => u.email.toLowerCase() === cleanEmail && u.password === password
+  );
+  if (!found) {
+    throw new Error('Invalid email or password. Register a new account if you are a new user.');
   }
-  return res;
+  await setLocalSessionUid(found.id);
+  return stripPassword(found);
 }
 
-export async function registerStudent(payload: RegisterPayload): Promise<LoginResponse> {
-  const res = await apiRequest<LoginResponse>('/api/auth/register', {
-    method: 'POST',
-    body: payload,
-    authenticated: false,
-  });
-  if (res.token) {
-    await saveToken(res.token);
+export async function registerStudent(payload: RegisterPayload): Promise<User> {
+  const cleanEmail = payload.email.trim().toLowerCase();
+  const users = await getLocalUsers();
+  if (users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+    throw new Error('An account with this email already exists on this device.');
   }
-  return res;
+
+  const newUser: StoredLocalUser = {
+    id: `USR-${Date.now()}`,
+    name: payload.name.trim(),
+    email: cleanEmail,
+    password: payload.password,
+    role: 'requester',
+    studentId: payload.studentId.trim(),
+    courseAndYear: payload.courseAndYear.trim() || 'BSIT',
+    phone: payload.phone.trim(),
+    boardingHouse: payload.boardingHouse.trim(),
+    address: payload.address.trim(),
+    landmark: payload.landmark.trim(),
+  };
+
+  await saveLocalUsers([newUser, ...users]);
+  await setLocalSessionUid(newUser.id);
+  return stripPassword(newUser);
 }
 
-export async function fetchCurrentUser(): Promise<{ user: User }> {
-  return apiRequest<{ user: User }>('/api/auth/me', {
-    method: 'GET',
-    authenticated: true,
-  });
+export async function getStoredLocalUser(): Promise<User | null> {
+  const uid = await getLocalSessionUid();
+  if (!uid) return null;
+  const users = await getLocalUsers();
+  const found = users.find((u) => u.id === uid);
+  return found ? stripPassword(found) : null;
 }
 
-export async function updateUserProfile(updates: Partial<User>): Promise<{ user: User }> {
-  return apiRequest<{ user: User }>('/api/users/profile', {
-    method: 'PUT',
-    body: updates,
-    authenticated: true,
-  });
+export async function updateUserProfile(uid: string, updates: Partial<User>): Promise<User> {
+  const users = await getLocalUsers();
+  const updatedList = users.map((u) => (u.id === uid ? { ...u, ...updates } : u));
+  await saveLocalUsers(updatedList);
+  const updated = updatedList.find((u) => u.id === uid);
+  if (!updated) throw new Error('User profile not found.');
+  return stripPassword(updated);
 }
 
 export async function logoutUser(): Promise<void> {
-  try {
-    await apiRequest('/api/auth/logout', { method: 'POST', authenticated: true });
-  } catch {
-    // Always clear local secure token even if server is offline
-  } finally {
-    await deleteToken();
-  }
+  await setLocalSessionUid(null);
 }

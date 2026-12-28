@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,13 +41,36 @@ export function ProfileScreen() {
     }
   };
 
-  const handleLogout = async () => {
+  const performLogout = async () => {
     resetRequests();
     await logout();
   };
 
+  const handleLogout = () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Are you sure you want to sign out of VitaCall?')) {
+        void performLogout();
+      }
+      return;
+    }
+
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of VitaCall?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: () => void performLogout(),
+      },
+    ]);
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    >
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.headerCard}>
         <Text style={styles.name}>{user?.name ?? 'User'}</Text>
         <Text style={styles.email}>{user?.email}</Text>
@@ -82,15 +107,17 @@ export function ProfileScreen() {
         </Pressable>
       </View>
 
-      <Pressable style={styles.logoutBtn} onPress={() => void handleLogout()}>
+      <Pressable style={styles.logoutBtn} onPress={handleLogout} testID="profile-logout-button">
         <Text style={styles.logoutText}>Sign Out</Text>
       </Pressable>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: COLORS.bg, gap: 14 },
+  flex: { flex: 1, backgroundColor: COLORS.bg },
+  container: { padding: 16, backgroundColor: COLORS.bg, gap: 14, paddingBottom: 36 },
   headerCard: {
     backgroundColor: COLORS.navy,
     borderRadius: 16,

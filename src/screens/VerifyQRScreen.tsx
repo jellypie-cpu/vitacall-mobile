@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -57,6 +59,21 @@ export function VerifyQRScreen() {
     setResult(null);
     try {
       const res = await verifyCertificatePublic(clean);
+      if (!res.verified || !res.certificate) {
+        setResult(null);
+        setError(
+          res.message ||
+            (res.tampered
+              ? 'Certificate integrity check failed. This certificate may have been tampered with.'
+              : 'Certificate could not be verified. It may be invalid or revoked.')
+        );
+        return;
+      }
+      if ((res.certificate.status || '').toLowerCase() === 'revoked') {
+        setResult(null);
+        setError(res.message || 'This medical certificate has been revoked and is no longer valid.');
+        return;
+      }
       setResult(res);
     } catch (err: unknown) {
       setError(
@@ -76,7 +93,12 @@ export function VerifyQRScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    >
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Instant Certificate Verification</Text>
       <Text style={styles.subtitle}>
         Scan a VitaCall QR code or enter the code manually. Public verification confirms
@@ -164,12 +186,14 @@ export function VerifyQRScreen() {
           </Text>
         </View>
       ) : null}
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: COLORS.bg, gap: 14, paddingBottom: 32 },
+  flex: { flex: 1, backgroundColor: COLORS.bg },
+  container: { padding: 16, backgroundColor: COLORS.bg, gap: 14, paddingBottom: 36 },
   title: { fontSize: 20, fontWeight: '800', color: COLORS.navy },
   subtitle: { fontSize: 13, color: COLORS.textMuted, lineHeight: 19 },
   scanBtn: {

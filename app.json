@@ -10,8 +10,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "ph.edu.ustp.vitacall",
       "infoPlist": {
-        "NSCameraUsageDescription": "VitaCall uses the camera to scan QR codes on USTP medical certificates for instant verification.",
-        "NSLocationWhenInUseUsageDescription": "VitaCall uses your location to help campus health personnel locate your boarding house during a checkup request."
+        "NSCameraUsageDescription": "VitaCall uses the camera to scan QR codes on medical certificates.",
+        "NSLocationWhenInUseUsageDescription": "VitaCall uses your location to auto-fill your boarding house address during a checkup request."
       }
     },
     "android": {
@@ -27,7 +27,6 @@
       ]
     },
     "plugins": [
-      "expo-secure-store",
       [
         "expo-camera",
         {

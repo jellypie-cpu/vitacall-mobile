@@ -2,10 +2,10 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { LoginScreen } from '../LoginScreen';
 import { useAuthStore } from '../../store/authStore';
 
-jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(),
-  setItemAsync: jest.fn(),
-  deleteItemAsync: jest.fn(),
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
 }));
 
 const mockNavigation = {
@@ -24,7 +24,6 @@ describe('LoginScreen flow', () => {
     jest.clearAllMocks();
     useAuthStore.setState({
       user: null,
-      token: null,
       isHydrating: false,
       isSubmitting: false,
       error: null,

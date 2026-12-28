@@ -6,12 +6,14 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   AuthStackParamList,
   CertificatesStackParamList,
+  DashboardStackParamList,
   MainTabParamList,
 } from '../types/navigation';
 import { useAuthStore } from '../store/authStore';
 import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
 import { DashboardScreen } from '../screens/DashboardScreen';
+import { RequestDetailScreen } from '../screens/RequestDetailScreen';
 import { RequestCheckupScreen } from '../screens/RequestCheckupScreen';
 import { CertificatesScreen } from '../screens/CertificatesScreen';
 import { CertificateDetailScreen } from '../screens/CertificateDetailScreen';
@@ -21,8 +23,31 @@ import { ErrorStateView, LoadingView } from '../components/StateViews';
 import { COLORS } from '../constants/theme';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const DashboardStack = createNativeStackNavigator<DashboardStackParamList>();
 const CertStack = createNativeStackNavigator<CertificatesStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
+
+function DashboardNavigator() {
+  return (
+    <DashboardStack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: COLORS.navy },
+        headerTintColor: '#FFFFFF',
+      }}
+    >
+      <DashboardStack.Screen
+        name="DashboardHome"
+        component={DashboardScreen}
+        options={{ title: 'Home' }}
+      />
+      <DashboardStack.Screen
+        name="RequestDetail"
+        component={RequestDetailScreen}
+        options={{ title: 'Request Details' }}
+      />
+    </DashboardStack.Navigator>
+  );
+}
 
 function CertificatesNavigator() {
   return (
@@ -66,7 +91,11 @@ function MainTabNavigator() {
         },
       })}
     >
-      <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: 'Home' }} />
+      <Tab.Screen
+        name="Dashboard"
+        component={DashboardNavigator}
+        options={{ title: 'Home', headerShown: false }}
+      />
       <Tab.Screen
         name="RequestCheckup"
         component={RequestCheckupScreen}

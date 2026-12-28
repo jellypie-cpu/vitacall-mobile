@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CertificatesStackParamList } from '../types/navigation';
 import { useRequestStore } from '../store/requestStore';
@@ -53,6 +53,14 @@ export function CertificatesScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
+      {error && certificates.length > 0 ? (
+        <View style={styles.refreshErrorBanner} testID="certs-refresh-error-banner">
+          <Text style={styles.refreshErrorText}>{error}</Text>
+          <Pressable onPress={handleRefresh} style={styles.refreshRetryBtn}>
+            <Text style={styles.refreshRetryText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <FlatList
         data={certificates}
         renderItem={renderItem}
@@ -80,4 +88,22 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg, padding: 16 },
   list: { paddingBottom: 24 },
   empty: { flexGrow: 1 },
+  refreshErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  refreshErrorText: { flex: 1, fontSize: 12, fontWeight: '600', color: COLORS.danger },
+  refreshRetryBtn: {
+    backgroundColor: COLORS.danger,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  refreshRetryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 });

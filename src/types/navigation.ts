@@ -6,13 +6,18 @@ export type AuthStackParamList = {
   PublicVerify: undefined;
 };
 
+export type DashboardStackParamList = {
+  DashboardHome: undefined;
+  RequestDetail: { requestId: string };
+};
+
 export type CertificatesStackParamList = {
   CertificatesList: undefined;
   CertificateDetail: { certId: string; verificationCode: string };
 };
 
 export type MainTabParamList = {
-  Dashboard: undefined;
+  Dashboard: NavigatorScreenParams<DashboardStackParamList> | undefined;
   RequestCheckup: undefined;
   CertificatesTab: NavigatorScreenParams<CertificatesStackParamList>;
   VerifyQR: undefined;

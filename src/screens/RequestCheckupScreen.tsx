@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +20,7 @@ import { useAuthStore } from '../store/authStore';
 import { useRequestStore } from '../store/requestStore';
 import { UrgencyLevel } from '../types/models';
 import { validateCheckupInput } from '../utils/validators';
+import { mergeGpsIntoLandmark } from '../utils/helpers';
 import { COLORS } from '../constants/theme';
 
 type Props = BottomTabScreenProps<MainTabParamList, 'RequestCheckup'>;
@@ -32,6 +35,27 @@ const SYMPTOM_OPTIONS = [
   'Severe Headache',
   'Skin Rashes',
 ];
+
+const URGENCY_COLORS: Record<UrgencyLevel, { activeBg: string; softBg: string; border: string; fg: string }> = {
+  mild: {
+    activeBg: COLORS.info,
+    softBg: COLORS.infoSoft,
+    border: COLORS.info,
+    fg: COLORS.info,
+  },
+  moderate: {
+    activeBg: COLORS.warning,
+    softBg: COLORS.warningSoft,
+    border: COLORS.warning,
+    fg: COLORS.warning,
+  },
+  high: {
+    activeBg: COLORS.danger,
+    softBg: COLORS.dangerSoft,
+    border: COLORS.danger,
+    fg: COLORS.danger,
+  },
+};
 
 export function RequestCheckupScreen({ navigation }: Props) {
   const user = useAuthStore((s) => s.user);
@@ -71,14 +95,15 @@ export function RequestCheckupScreen({ navigation }: Props) {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      const coordsText = `GPS: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
       const places = await Location.reverseGeocodeAsync(pos.coords);
       if (places.length > 0) {
         const p = places[0];
         const formatted = [p.street, p.district, p.city, p.region].filter(Boolean).join(', ');
         if (formatted) setAddress(formatted);
       }
-      setLandmark((prev) => (prev ? `${prev} (${coordsText})` : coordsText));
+      setLandmark((prev) =>
+        mergeGpsIntoLandmark(prev, pos.coords.latitude, pos.coords.longitude)
+      );
     } catch {
       setError('Could not detect GPS location. You can enter your boarding house address manually.');
     } finally {
@@ -119,141 +144,181 @@ export function RequestCheckupScreen({ navigation }: Props) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Request Off-Site Health Checkup</Text>
-      <Text style={styles.subtitle}>
-        USTP Villanueva Health Personnel will visit your boarding house.
-      </Text>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    >
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <Text style={styles.title}>Request Off-Site Health Checkup</Text>
+        <Text style={styles.subtitle}>
+          USTP Villanueva Health Personnel will visit your boarding house.
+        </Text>
 
-      {error ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
+        {error ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+
+        <Text style={styles.label}>Urgency Level</Text>
+        <View style={styles.row}>
+          {(['mild', 'moderate', 'high'] as const).map((level) => {
+            const palette = URGENCY_COLORS[level];
+            const active = urgency === level;
+            return (
+              <Pressable
+                key={level}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? palette.activeBg : palette.softBg,
+                    borderColor: palette.border,
+                  },
+                ]}
+                onPress={() => setUrgency(level)}
+                testID={`urgency-${level}`}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: active ? '#FFFFFF' : palette.fg },
+                  ]}
+                >
+                  {level.toUpperCase()}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
 
-      <Text style={styles.label}>Urgency Level</Text>
-      <View style={styles.row}>
-        {(['mild', 'moderate', 'high'] as const).map((level) => (
-          <Pressable
-            key={level}
-            style={[styles.chip, urgency === level && styles.chipActive]}
-            onPress={() => setUrgency(level)}
-          >
-            <Text style={[styles.chipText, urgency === level && styles.chipTextActive]}>
-              {level.toUpperCase()}
+        <Text style={styles.label}>Select Primary Symptoms *</Text>
+        <View style={styles.wrap}>
+          {SYMPTOM_OPTIONS.map((sym) => {
+            const active = symptoms.includes(sym);
+            return (
+              <Pressable
+                key={sym}
+                style={[styles.symChip, active && styles.chipActive]}
+                onPress={() => toggleSymptom(sym)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{sym}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={styles.label}>Estimated Temperature (°C)</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. 38.4"
+          placeholderTextColor={COLORS.textMuted}
+          keyboardType="decimal-pad"
+          value={temperature}
+          onChangeText={setTemperature}
+        />
+
+        <Text style={styles.label}>Symptom Details &amp; Onset</Text>
+        <TextInput
+          style={[styles.input, styles.multiline]}
+          placeholder="Describe how you feel and when symptoms started..."
+          placeholderTextColor={COLORS.textMuted}
+          multiline
+          numberOfLines={3}
+          value={symptomDetails}
+          onChangeText={setSymptomDetails}
+        />
+
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Can walk unassisted?</Text>
+          <Switch value={canWalk} onValueChange={setCanWalk} />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Someone with you in boarding house?</Text>
+          <Switch value={hasCompanion} onValueChange={setHasCompanion} />
+        </View>
+
+        <View style={styles.locationHeader}>
+          <Text style={styles.label}>Boarding House Location *</Text>
+          <Pressable style={styles.gpsBtn} onPress={handleDetectLocation} disabled={locating}>
+            <Text style={styles.gpsBtnText}>
+              {locating ? 'Detecting...' : 'Use Current GPS'}
             </Text>
           </Pressable>
-        ))}
-      </View>
-
-      <Text style={styles.label}>Select Primary Symptoms *</Text>
-      <View style={styles.wrap}>
-        {SYMPTOM_OPTIONS.map((sym) => {
-          const active = symptoms.includes(sym);
-          return (
-            <Pressable
-              key={sym}
-              style={[styles.symChip, active && styles.chipActive]}
-              onPress={() => toggleSymptom(sym)}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{sym}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Estimated Temperature (°C), e.g. 38.4"
-        keyboardType="decimal-pad"
-        value={temperature}
-        onChangeText={setTemperature}
-      />
-      <TextInput
-        style={[styles.input, styles.multiline]}
-        placeholder="Describe how you feel / onset..."
-        multiline
-        numberOfLines={3}
-        value={symptomDetails}
-        onChangeText={setSymptomDetails}
-      />
-
-      <View style={styles.switchRow}>
-        <Text style={styles.switchLabel}>Can walk unassisted?</Text>
-        <Switch value={canWalk} onValueChange={setCanWalk} />
-      </View>
-      <View style={styles.switchRow}>
-        <Text style={styles.switchLabel}>Someone with you in boarding house?</Text>
-        <Switch value={hasCompanion} onValueChange={setHasCompanion} />
-      </View>
-
-      <View style={styles.locationHeader}>
-        <Text style={styles.label}>Boarding House Location *</Text>
-        <Pressable style={styles.gpsBtn} onPress={handleDetectLocation} disabled={locating}>
-          <Text style={styles.gpsBtnText}>
-            {locating ? 'Detecting...' : 'Use Current GPS'}
-          </Text>
-        </Pressable>
-      </View>
-
-      {locationDenied ? (
-        <View style={styles.warningBox}>
-          <Text style={styles.warningText}>
-            Location permission was denied. You can still type your address manually or enable
-            location access in Settings.
-          </Text>
-          <Pressable onPress={() => void Linking.openSettings()}>
-            <Text style={styles.settingsLink}>Open Device Settings</Text>
-          </Pressable>
         </View>
-      ) : null}
 
-      <TextInput
-        style={styles.input}
-        placeholder="Boarding House Name & Room # *"
-        value={boardingHouse}
-        onChangeText={setBoardingHouse}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Complete Address (Villanueva) *"
-        value={address}
-        onChangeText={setAddress}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Landmark / Gate Directions"
-        value={landmark}
-        onChangeText={setLandmark}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Contact Phone"
-        keyboardType="phone-pad"
-        value={phone}
-        onChangeText={setPhone}
-      />
+        {locationDenied ? (
+          <View style={styles.warningBox}>
+            <Text style={styles.warningText}>
+              Location permission was denied. You can still type your address manually or enable
+              location access in Settings.
+            </Text>
+            <Pressable onPress={() => void Linking.openSettings()}>
+              <Text style={styles.settingsLink}>Open Device Settings</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
-      <Pressable
-        style={[styles.submitBtn, submitting && styles.disabled]}
-        onPress={handleSubmit}
-        disabled={submitting}
-      >
-        {submitting ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <Text style={styles.submitText}>Submit Checkup Request</Text>
-        )}
-      </Pressable>
-    </ScrollView>
+        <Text style={styles.fieldLabel}>Boarding House Name &amp; Room # *</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. Sunrise Boarding House, Room 4"
+          placeholderTextColor={COLORS.textMuted}
+          value={boardingHouse}
+          onChangeText={setBoardingHouse}
+        />
+
+        <Text style={styles.fieldLabel}>Complete Address (Villanueva) *</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Purok / Street, Barangay, Villanueva"
+          placeholderTextColor={COLORS.textMuted}
+          value={address}
+          onChangeText={setAddress}
+        />
+
+        <Text style={styles.fieldLabel}>Landmark / Gate Directions</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. Blue gate beside sari-sari store"
+          placeholderTextColor={COLORS.textMuted}
+          value={landmark}
+          onChangeText={setLandmark}
+        />
+
+        <Text style={styles.fieldLabel}>Contact Phone</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="+63 9XX XXX XXXX"
+          placeholderTextColor={COLORS.textMuted}
+          keyboardType="phone-pad"
+          value={phone}
+          onChangeText={setPhone}
+        />
+
+        <Pressable
+          style={[styles.submitBtn, submitting && styles.disabled]}
+          onPress={handleSubmit}
+          disabled={submitting}
+        >
+          {submitting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.submitText}>Submit Checkup Request</Text>
+          )}
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: COLORS.bg, gap: 10, paddingBottom: 32 },
+  flex: { flex: 1, backgroundColor: COLORS.bg },
+  container: { padding: 16, backgroundColor: COLORS.bg, gap: 8, paddingBottom: 40 },
   title: { fontSize: 20, fontWeight: '800', color: COLORS.navy },
   subtitle: { fontSize: 13, color: COLORS.textMuted, marginBottom: 4 },
-  label: { fontSize: 13, fontWeight: '700', color: COLORS.text, marginTop: 4 },
+  label: { fontSize: 13, fontWeight: '700', color: COLORS.text, marginTop: 6 },
+  fieldLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted, marginTop: 4 },
   row: { flexDirection: 'row', gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {

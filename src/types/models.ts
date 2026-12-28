@@ -36,6 +36,15 @@ export interface TimelineEntry {
   notes?: string;
 }
 
+export interface NurseFindings {
+  bloodPressure?: string;
+  temperature?: string;
+  pulseRate?: string;
+  observations: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
 export interface CheckupRequest {
   id: string;
   userId: string;
@@ -55,6 +64,7 @@ export interface CheckupRequest {
   preferredTime?: string;
   status: RequestStatus | string;
   assignedTo?: string | null;
+  nurseFindings?: NurseFindings;
   certificateId?: string | null;
   timeline?: TimelineEntry[];
   createdAt: string;

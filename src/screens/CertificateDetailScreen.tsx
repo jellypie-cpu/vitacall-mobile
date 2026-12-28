@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CertificatesStackParamList } from '../types/navigation';
 import { fetchCertificateById } from '../services/clinicalService';
+import { useAuthStore } from '../store/authStore';
+import { useRequestStore } from '../store/requestStore';
 import { MedicalCertificate } from '../types/models';
 import { ErrorStateView, LoadingView } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
 import { COLORS } from '../constants/theme';
+import { getCertificateBadge } from '../utils/helpers';
 
 type Props = NativeStackScreenProps<CertificatesStackParamList, 'CertificateDetail'>;
 
 export function CertificateDetailScreen({ route }: Props) {
   const { certId, verificationCode } = route.params;
+  const user = useAuthStore((s) => s.user);
+  const revokeCert = useRequestStore((s) => s.revokeCert);
   const [cert, setCert] = useState<MedicalCertificate | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,17 +48,50 @@ export function CertificateDetailScreen({ route }: Props) {
     );
   }
 
+  const badge = getCertificateBadge(cert, { showIntegrityLabel: true });
+  const isRevoked = (cert.status || '').toLowerCase() === 'revoked';
+  const canRevoke =
+    !isRevoked &&
+    !cert.isDraft &&
+    (user?.role === 'doctor' || user?.role === 'admin');
+
+  const handleRevoke = () => {
+    const run = async () => {
+      const updated = await revokeCert(cert.id);
+      setCert(updated);
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm('Revoke this medical certificate? It will no longer verify as valid.')) {
+        void run();
+      }
+      return;
+    }
+    Alert.alert(
+      'Revoke Certificate',
+      'Revoke this medical certificate? It will no longer verify as valid.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Revoke', style: 'destructive', onPress: () => void run() },
+      ]
+    );
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.card}>
         <Text style={styles.institution}>USTP VILLANUEVA CAMPUS</Text>
         <Text style={styles.heading}>OFFICIAL MEDICAL CERTIFICATE</Text>
         <View style={styles.center}>
-          <StatusBadge
-            label={cert.integrityVerified ? 'HMAC-SHA256 VERIFIED' : cert.status}
-            tone={cert.status === 'revoked' ? 'danger' : 'success'}
-          />
+          <StatusBadge label={badge.label} tone={badge.tone} />
         </View>
+
+        {isRevoked ? (
+          <View style={styles.revokedBanner} testID="revoked-banner">
+            <Text style={styles.revokedBannerText}>
+              This medical certificate has been revoked and is no longer valid.
+            </Text>
+          </View>
+        ) : null}
 
         <DetailRow label="Verification Code" value={cert.verificationCode} />
         <DetailRow label="Student Name" value={cert.studentName} />
@@ -64,6 +102,12 @@ export function CertificateDetailScreen({ route }: Props) {
         <DetailRow label="Excused Dates" value={cert.excusedDates || 'N/A'} />
         <DetailRow label="Examining Nurse" value={cert.issuerName || 'N/A'} />
         <DetailRow label="Signing Physician" value={cert.approverName || 'Pending'} />
+
+        {canRevoke ? (
+          <Pressable style={styles.revokeBtn} onPress={handleRevoke}>
+            <Text style={styles.revokeBtnText}>Revoke Certificate</Text>
+          </Pressable>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -91,7 +135,26 @@ const styles = StyleSheet.create({
   institution: { fontSize: 12, fontWeight: '700', color: COLORS.textMuted, textAlign: 'center' },
   heading: { fontSize: 18, fontWeight: '800', color: COLORS.navy, textAlign: 'center' },
   center: { alignItems: 'center', marginBottom: 6 },
+  revokedBanner: {
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: 10,
+    padding: 12,
+  },
+  revokedBannerText: {
+    color: COLORS.danger,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   row: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, gap: 2 },
   rowLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
   rowValue: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  revokeBtn: {
+    backgroundColor: COLORS.dangerSoft,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  revokeBtnText: { color: COLORS.danger, fontWeight: '700', fontSize: 14 },
 });

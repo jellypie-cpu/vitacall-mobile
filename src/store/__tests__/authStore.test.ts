@@ -1,21 +1,9 @@
 import { useAuthStore } from '../authStore';
-import { ApiError } from '../../services/api';
 
-const mockGetToken = jest.fn();
-const mockDeleteToken = jest.fn();
-const mockFetchCurrentUser = jest.fn();
-
-jest.mock('../../services/api', () => {
-  const actual = jest.requireActual('../../services/api');
-  return {
-    ...actual,
-    getToken: (...args: unknown[]) => mockGetToken(...args),
-    deleteToken: (...args: unknown[]) => mockDeleteToken(...args),
-  };
-});
+const mockGetStoredLocalUser = jest.fn();
 
 jest.mock('../../services/authService', () => ({
-  fetchCurrentUser: (...args: unknown[]) => mockFetchCurrentUser(...args),
+  getStoredLocalUser: (...args: unknown[]) => mockGetStoredLocalUser(...args),
   loginUser: jest.fn(),
   registerStudent: jest.fn(),
   updateUserProfile: jest.fn(),
@@ -27,7 +15,6 @@ describe('authStore.hydrateSession', () => {
     jest.clearAllMocks();
     useAuthStore.setState({
       user: null,
-      token: null,
       isHydrating: true,
       hydrationError: null,
       isSubmitting: false,
@@ -35,51 +22,37 @@ describe('authStore.hydrateSession', () => {
     });
   });
 
-  test('deletes saved token and signs out on 401 Unauthorized', async () => {
-    mockGetToken.mockResolvedValueOnce('expired-jwt');
-    mockFetchCurrentUser.mockRejectedValueOnce(new ApiError('Unauthorized', 401));
+  test('restores saved local user from AsyncStorage', async () => {
+    mockGetStoredLocalUser.mockResolvedValueOnce({
+      id: 'local-1',
+      name: 'Juan Dela Cruz',
+      email: 'juan@ustp.edu.ph',
+      role: 'requester',
+    });
 
     await useAuthStore.getState().hydrateSession();
 
-    expect(mockDeleteToken).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user?.email).toBe('juan@ustp.edu.ph');
+    expect(useAuthStore.getState().hydrationError).toBeNull();
+    expect(useAuthStore.getState().isHydrating).toBe(false);
+  });
+
+  test('leaves user null when no local session exists', async () => {
+    mockGetStoredLocalUser.mockResolvedValueOnce(null);
+
+    await useAuthStore.getState().hydrateSession();
+
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().hydrationError).toBeNull();
     expect(useAuthStore.getState().isHydrating).toBe(false);
   });
 
-  test('deletes saved token and signs out on 403 Forbidden', async () => {
-    mockGetToken.mockResolvedValueOnce('revoked-jwt');
-    mockFetchCurrentUser.mockRejectedValueOnce(new ApiError('Forbidden', 403));
+  test('sets hydrationError when reading local storage fails', async () => {
+    mockGetStoredLocalUser.mockRejectedValueOnce(new Error('Storage read failed'));
 
     await useAuthStore.getState().hydrateSession();
 
-    expect(mockDeleteToken).toHaveBeenCalledTimes(1);
-    expect(useAuthStore.getState().hydrationError).toBeNull();
-  });
-
-  test('keeps saved token and sets hydrationError on network error (status 0)', async () => {
-    mockGetToken.mockResolvedValueOnce('valid-jwt');
-    mockFetchCurrentUser.mockRejectedValueOnce(
-      new ApiError('Unable to reach VitaCall server. Please check your connection and try again.', 0)
-    );
-
-    await useAuthStore.getState().hydrateSession();
-
-    expect(mockDeleteToken).not.toHaveBeenCalled();
-    expect(useAuthStore.getState().hydrationError).toContain('Unable to reach VitaCall server');
-    expect(useAuthStore.getState().isHydrating).toBe(false);
-  });
-
-  test('keeps saved token and sets hydrationError on timeout (status 408)', async () => {
-    mockGetToken.mockResolvedValueOnce('valid-jwt');
-    mockFetchCurrentUser.mockRejectedValueOnce(
-      new ApiError('Request timed out. Please check your internet connection.', 408)
-    );
-
-    await useAuthStore.getState().hydrateSession();
-
-    expect(mockDeleteToken).not.toHaveBeenCalled();
-    expect(useAuthStore.getState().hydrationError).toContain('timed out');
+    expect(useAuthStore.getState().hydrationError).toBe('Storage read failed');
     expect(useAuthStore.getState().isHydrating).toBe(false);
   });
 });

@@ -1,22 +1,22 @@
 # VitaCall Mobile (IT 313 – Mobile Programming)
 
-A **React Native (Expo + TypeScript)** mobile client for **VitaCall**, the USTP Villanueva Boarding Student Health Request and Monitoring System. It connects directly to the live **VitaCall Node.js + Express + Cloud Firestore REST API** using Bearer JWT authentication stored in `expo-secure-store`.
+A standalone **React Native (Expo + TypeScript)** mobile application for boarding students to request off-site health checkups, track checkup status, view medical certificates, and verify certificate QR codes. Built exclusively for **IT 313 – Mobile Programming** using **Firebase Auth** and **Cloud Firestore**.
 
 ---
 
 ## Tech Stack
-- **Framework:** React Native + Expo SDK 58 + TypeScript (`strict: true`)
+- **Framework:** React Native + Expo SDK 52 + TypeScript (`strict: true`)
 - **Navigation:** React Navigation v7 (Typed Native Stack + Bottom Tabs)
-- **State Management:** Zustand (`authStore`, `requestStore` with 60s query caching)
-- **Backend / API:** Existing VitaCall Express REST API + Google Cloud Firestore (AES-256-GCM encrypted at rest)
-- **Device APIs:** `expo-camera` (QR certificate scanner), `expo-location` (boarding house GPS auto-detect), `expo-secure-store` (encrypted token storage)
+- **State Management:** Zustand (`authStore`, `requestStore` with 60s query cache)
+- **Backend:** Firebase Authentication + Cloud Firestore (with user-scoped `firestore.rules`)
+- **Device APIs:** `expo-camera` (QR certificate scanner), `expo-location` (boarding house GPS detection)
 - **Testing & Build:** Jest + React Native Testing Library, EAS Build (Android APK)
 
 ---
 
 ## Architecture Overview
 ```text
-[Screens (UI)] ──▶ [Zustand Stores (Shared State + 60s Cache)] ──▶ [Services (REST API + SecureStore)] ──▶ [VitaCall Express API + Cloud Firestore]
+[Screens (UI)] ──▶ [Zustand Stores (Shared State + 60s Cache)] ──▶ [Firebase Services] ──▶ [Firebase Auth & Cloud Firestore]
       │
       └──▶ [Device APIs: expo-camera (QR Scan) & expo-location (GPS)]
 ```
@@ -24,20 +24,21 @@ A **React Native (Expo + TypeScript)** mobile client for **VitaCall**, the USTP 
 ---
 
 ## Setup & Run Locally
-1. Copy `.env.example` to `.env`:
+1. Create a Firebase project at [console.firebase.google.com](https://console.firebase.google.com), enable **Email/Password Authentication** and **Cloud Firestore**, and publish the rules in `firestore.rules`.
+2. Copy `.env.example` to `.env` and fill in your Firebase Web App credentials:
    ```bash
    cp .env.example .env
    ```
-2. Install dependencies:
+3. Install dependencies:
    ```bash
    npm install
    ```
-3. Verify TypeScript and automated tests:
+4. Verify TypeScript and automated tests:
    ```bash
    npm run typecheck
    npm test
    ```
-4. Start Expo or build an installable APK with EAS:
+5. Start Expo or build an installable APK with EAS:
    ```bash
    npx expo start
    npx eas build -p android --profile preview
@@ -46,9 +47,7 @@ A **React Native (Expo + TypeScript)** mobile client for **VitaCall**, the USTP 
 ---
 
 ## Demo Account (for Grading / Video Recording)
-- **Backend URL:** `https://vitacall-ustp-villanueva.onrender.com`
-- **Student Demo:** Use a registered boarding student demo account from your deployed VitaCall portal (do not display real passwords in the video).
-- **Public Verification Sample Code:** `USTP-VC-98421` (or any signed certificate QR code from your live portal).
+- Create a demo student account directly via the **Register** screen or Firebase Console (do not display real passwords or API keys in the video).
 
 ---
 
