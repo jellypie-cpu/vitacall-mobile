@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "VitaCall",
+    "slug": "vitacall-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ph.edu.ustp.vitacall",
+      "infoPlist": {
+        "NSCameraUsageDescription": "VitaCall uses the camera to scan QR codes on USTP medical certificates for instant verification.",
+        "NSLocationWhenInUseUsageDescription": "VitaCall uses your location to help campus health personnel locate your boarding house during a checkup request."
+      }
+    },
+    "android": {
+      "package": "ph.edu.ustp.vitacall",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F172A"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow VitaCall to use the camera to scan QR codes on medical certificates."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow VitaCall to detect your boarding house location for off-site health checkups."
+        }
+      ],
+      "expo-font",
+      "expo-status-bar"
+    ]
+  }
+}
