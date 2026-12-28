@@ -7,12 +7,13 @@ import {
   registerStudent,
   updateUserProfile,
 } from '../services/authService';
-import { deleteToken, getToken } from '../services/api';
+import { ApiError, deleteToken, getToken } from '../services/api';
 
 interface AuthState {
   user: User | null;
   token: string | null;
   isHydrating: boolean;
+  hydrationError: string | null;
   isSubmitting: boolean;
   error: string | null;
   hydrateSession: () => Promise<void>;
@@ -27,22 +28,31 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   token: null,
   isHydrating: true,
+  hydrationError: null,
   isSubmitting: false,
   error: null,
 
   hydrateSession: async () => {
-    set({ isHydrating: true });
+    set({ isHydrating: true, hydrationError: null });
     try {
       const storedToken = await getToken();
       if (!storedToken) {
-        set({ user: null, token: null, isHydrating: false });
+        set({ user: null, token: null, isHydrating: false, hydrationError: null });
         return;
       }
       const { user } = await fetchCurrentUser();
-      set({ user, token: storedToken, isHydrating: false });
-    } catch {
-      await deleteToken();
-      set({ user: null, token: null, isHydrating: false });
+      set({ user, token: storedToken, isHydrating: false, hydrationError: null });
+    } catch (err: unknown) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await deleteToken();
+        set({ user: null, token: null, isHydrating: false, hydrationError: null });
+        return;
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to verify your saved session. Please check your connection and retry.';
+      set({ isHydrating: false, hydrationError: message });
     }
   },
 
@@ -50,7 +60,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isSubmitting: true, error: null });
     try {
       const res = await loginUser(email, password);
-      set({ user: res.user, token: res.token, isSubmitting: false, error: null });
+      set({
+        user: res.user,
+        token: res.token,
+        isSubmitting: false,
+        error: null,
+        hydrationError: null,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Login failed.';
       set({ isSubmitting: false, error: message });
@@ -62,7 +78,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isSubmitting: true, error: null });
     try {
       const res = await registerStudent(payload);
-      set({ user: res.user, token: res.token, isSubmitting: false, error: null });
+      set({
+        user: res.user,
+        token: res.token,
+        isSubmitting: false,
+        error: null,
+        hydrationError: null,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Registration failed.';
       set({ isSubmitting: false, error: message });
@@ -84,7 +106,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     await logoutUser();
-    set({ user: null, token: null, error: null });
+    set({ user: null, token: null, error: null, hydrationError: null });
   },
 
   clearError: () => set({ error: null }),

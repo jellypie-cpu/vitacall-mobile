@@ -51,7 +51,8 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { method = 'GET', body, authenticated = true, timeoutMs = 15000 } = options;
+  const { method = 'GET', body, authenticated = true, timeoutMs = 30000 } = options;
+  const url = `${API_BASE_URL}${path}`;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -72,7 +73,7 @@ export async function apiRequest<T>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await fetch(url, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -94,6 +95,7 @@ export async function apiRequest<T>(
         (typeof data.error === 'string' && data.error) ||
         (typeof data.message === 'string' && data.message) ||
         `Request failed with status ${response.status}`;
+      console.error(`[VitaCall API] ${method} ${url} failed (${response.status}):`, msg);
       throw new ApiError(msg, response.status);
     }
 
@@ -102,6 +104,7 @@ export async function apiRequest<T>(
     if (err instanceof ApiError) {
       throw err;
     }
+    console.error(`[VitaCall API] ${method} ${url} error:`, err);
     if (err instanceof Error && err.name === 'AbortError') {
       throw new ApiError('Request timed out. Please check your internet connection.', 408);
     }

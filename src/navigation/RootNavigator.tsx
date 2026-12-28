@@ -17,7 +17,7 @@ import { CertificatesScreen } from '../screens/CertificatesScreen';
 import { CertificateDetailScreen } from '../screens/CertificateDetailScreen';
 import { VerifyQRScreen } from '../screens/VerifyQRScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
-import { LoadingView } from '../components/StateViews';
+import { ErrorStateView, LoadingView } from '../components/StateViews';
 import { COLORS } from '../constants/theme';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
@@ -86,6 +86,7 @@ function MainTabNavigator() {
 export function RootNavigator() {
   const user = useAuthStore((s) => s.user);
   const isHydrating = useAuthStore((s) => s.isHydrating);
+  const hydrationError = useAuthStore((s) => s.hydrationError);
   const hydrateSession = useAuthStore((s) => s.hydrateSession);
 
   useEffect(() => {
@@ -94,6 +95,15 @@ export function RootNavigator() {
 
   if (isHydrating) {
     return <LoadingView message="Checking saved VitaCall session..." />;
+  }
+
+  if (hydrationError) {
+    return (
+      <ErrorStateView
+        message={hydrationError}
+        onRetry={() => void hydrateSession()}
+      />
+    );
   }
 
   return (
