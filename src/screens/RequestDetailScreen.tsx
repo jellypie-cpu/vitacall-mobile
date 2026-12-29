@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -10,14 +11,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { DashboardStackParamList } from '../types/navigation';
 import { useAuthStore } from '../store/authStore';
 import { useRequestStore } from '../store/requestStore';
 import { PopupTone, useToastStore } from '../store/toastStore';
 import { useConfirmStore } from '../store/confirmStore';
-import { TimelineEntry } from '../types/models';
+import { TimelineEntry, User } from '../types/models';
+import { fetchNurseAccounts } from '../services/clinicalService';
 import { StatusBadge } from '../components/StatusBadge';
+import { SignatureImage } from '../components/SignatureImage';
 import { EmptyStateView } from '../components/StateViews';
 import { COLORS } from '../constants/theme';
 
@@ -83,8 +87,24 @@ export function RequestDetailScreen({ route, navigation }: Props) {
   const validateAndSign = useRequestStore((s) => s.validateAndSign);
   const returnToNurse = useRequestStore((s) => s.returnToNurse);
 
-  // Doctor: assign nurse
-  const [nurseName, setNurseName] = useState('Nurse Sarah Alcantara, RN');
+  // Doctor: assign nurse from nurse accounts dropdown
+  const [nurses, setNurses] = useState<User[]>([]);
+  const [selectedNurseId, setSelectedNurseId] = useState<string>('');
+  const [nurseDropdownOpen, setNurseDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    if (user?.role === 'doctor') {
+      void fetchNurseAccounts().then((list) => {
+        setNurses(list);
+        const firstAvailable = list.find((n) => (n.availabilityStatus ?? 'available') === 'available');
+        if (firstAvailable) {
+          setSelectedNurseId((prev) => prev || firstAvailable.id);
+        } else if (list.length > 0) {
+          setSelectedNurseId((prev) => prev || list[0].id);
+        }
+      });
+    }
+  }, [user?.role]);
 
   // Nurse: on-site checkup findings
   const [bloodPressure, setBloodPressure] = useState(
@@ -133,21 +153,26 @@ export function RequestDetailScreen({ route, navigation }: Props) {
         ];
 
   const handleAssignNurse = () => {
-    if (!nurseName.trim()) {
-      setFormError('Please enter the assigned nurse name.');
+    const selectedNurse = nurses.find((n) => n.id === selectedNurseId);
+    if (!selectedNurse) {
+      setFormError('Please select an available nurse from the dropdown.');
+      return;
+    }
+    if (selectedNurse.availabilityStatus === 'day_off') {
+      setFormError(`${selectedNurse.name} is currently on Day Off. Please pick another nurse.`);
       return;
     }
     setFormError(null);
     useConfirmStore.getState().openConfirm({
       title: 'Assign Nurse',
-      message: `Assign ${nurseName.trim()} to visit ${request.studentName} for checkup ${request.id}?`,
+      message: `Assign ${selectedNurse.name} to visit ${request.studentName} for checkup ${request.id}?`,
       cancelLabel: 'Cancel',
       confirmLabel: 'Assign Nurse',
       tone: 'primary',
       onConfirm: async () => {
         try {
-          await assignNurse(request.id, nurseName.trim());
-          notify('Nurse Assigned', `${nurseName.trim()} has been dispatched to this boarding house.`);
+          await assignNurse(request.id, { id: selectedNurse.id, name: selectedNurse.name });
+          notify('Nurse Assigned', `${selectedNurse.name} has been dispatched to this boarding house.`);
         } catch (err: unknown) {
           setFormError(err instanceof Error ? err.message : 'Could not assign nurse.');
         }
@@ -399,20 +424,114 @@ export function RequestDetailScreen({ route, navigation }: Props) {
           </View>
         ) : null}
 
-        {/* DOCTOR STEP 1: Review Pending Request & Assign Nurse */}
+        {/* DOCTOR STEP 1: Review Pending Request & Assign Nurse (Dropdown) */}
         {role === 'doctor' && statusLower === 'pending' ? (
           <View style={styles.actionCard} testID="doctor-assign-panel">
             <Text style={styles.sectionTitle}>Doctor Triage: Assign Nurse</Text>
             <Text style={styles.helperText}>
-              Assign an available campus nurse to conduct the off-site boarding house checkup.
+              Select an available campus nurse from the dropdown to dispatch for this checkup.
             </Text>
-            <Text style={styles.inputLabel}>Assigned Nurse</Text>
-            <TextInput
-              style={styles.input}
-              value={nurseName}
-              onChangeText={setNurseName}
-              placeholder="Nurse name"
-            />
+            <Text style={styles.inputLabel}>Select Campus Nurse</Text>
+
+            {(() => {
+              const chosen = nurses.find((n) => n.id === selectedNurseId);
+              const avail = chosen?.availabilityStatus ?? 'available';
+              const dotColor =
+                avail === 'available'
+                  ? COLORS.success
+                  : avail === 'dispatched'
+                  ? COLORS.info
+                  : COLORS.danger;
+              const availLabel =
+                avail === 'available'
+                  ? 'Available'
+                  : avail === 'dispatched'
+                  ? 'Dispatched'
+                  : 'Day Off';
+
+              return (
+                <Pressable
+                  style={styles.dropdownTrigger}
+                  onPress={() => setNurseDropdownOpen(true)}
+                  testID="nurse-dropdown-trigger"
+                >
+                  <View style={styles.dropdownLeft}>
+                    <View style={[styles.availDot, { backgroundColor: dotColor }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.dropdownName} numberOfLines={1}>
+                        {chosen ? chosen.name : 'Choose a nurse...'}
+                      </Text>
+                      {chosen ? (
+                        <Text style={styles.dropdownMeta}>
+                          {availLabel} • {chosen.licenseNumber || chosen.email}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-down" size={18} color={COLORS.navy} />
+                </Pressable>
+              );
+            })()}
+
+            <Modal
+              transparent
+              visible={nurseDropdownOpen}
+              animationType="fade"
+              onRequestClose={() => setNurseDropdownOpen(false)}
+            >
+              <View style={styles.modalBackdrop}>
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  onPress={() => setNurseDropdownOpen(false)}
+                />
+                <View style={styles.dropdownModal}>
+                  <Text style={styles.dropdownModalTitle}>Select Available Nurse</Text>
+                  {nurses.map((nurseAcc) => {
+                    const avail = nurseAcc.availabilityStatus ?? 'available';
+                    const isDayOff = avail === 'day_off';
+                    const selected = nurseAcc.id === selectedNurseId;
+                    const badgeTone =
+                      avail === 'available'
+                        ? 'success'
+                        : avail === 'dispatched'
+                        ? 'info'
+                        : 'danger';
+                    const badgeLabel =
+                      avail === 'available'
+                        ? 'Available'
+                        : avail === 'dispatched'
+                        ? 'Dispatched'
+                        : 'Day Off';
+
+                    return (
+                      <Pressable
+                        key={nurseAcc.id}
+                        style={[
+                          styles.dropdownItem,
+                          selected && styles.dropdownItemSelected,
+                          isDayOff && styles.dropdownItemDisabled,
+                        ]}
+                        disabled={isDayOff}
+                        onPress={() => {
+                          setSelectedNurseId(nurseAcc.id);
+                          setNurseDropdownOpen(false);
+                        }}
+                        testID={`nurse-option-${nurseAcc.id}`}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.dropdownItemName}>{nurseAcc.name}</Text>
+                          <Text style={styles.dropdownItemMeta}>
+                            {nurseAcc.licenseNumber || nurseAcc.email}
+                          </Text>
+                        </View>
+                        <StatusBadge label={badgeLabel} tone={badgeTone} />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </Modal>
+
             <Pressable
               style={[styles.primaryBtn, submitting && styles.disabled]}
               onPress={() => void handleAssignNurse()}
@@ -599,6 +718,13 @@ export function RequestDetailScreen({ route, navigation }: Props) {
 
             <View style={styles.sigBox}>
               <Text style={styles.sigLabel}>Saved Digital Signature</Text>
+              {user?.signatureUri ? (
+                <SignatureImage uri={user.signatureUri} height={72} />
+              ) : (
+                <Text style={styles.sigHint}>
+                  Tip: Upload your handwritten signature image in Profile settings.
+                </Text>
+              )}
               <Text style={styles.sigName}>{user?.name}</Text>
               <Text style={styles.sigLicense}>
                 {user?.licenseNumber ? `PRC License: ${user.licenseNumber}` : 'Verified Campus Physician'}
@@ -659,26 +785,28 @@ export function RequestDetailScreen({ route, navigation }: Props) {
           </View>
         ) : null}
 
-        <View style={styles.card} testID="request-status-timeline">
-          <Text style={styles.sectionTitle}>Status Timeline</Text>
-          {timelineEntries.map((entry, idx) => {
-            const isLast = idx === timelineEntries.length - 1;
-            return (
-              <View key={`${entry.status}-${entry.timestamp}-${idx}`} style={styles.timelineRow}>
-                <View style={styles.timelineRail}>
-                  <View style={[styles.dot, isLast && styles.dotActive]} />
-                  {!isLast ? <View style={styles.connector} /> : null}
+        {role !== 'personnel' ? (
+          <View style={styles.card} testID="request-status-timeline">
+            <Text style={styles.sectionTitle}>Status Timeline</Text>
+            {timelineEntries.map((entry, idx) => {
+              const isLast = idx === timelineEntries.length - 1;
+              return (
+                <View key={`${entry.status}-${entry.timestamp}-${idx}`} style={styles.timelineRow}>
+                  <View style={styles.timelineRail}>
+                    <View style={[styles.dot, isLast && styles.dotActive]} />
+                    {!isLast ? <View style={styles.connector} /> : null}
+                  </View>
+                  <View style={styles.timelineContent}>
+                    <Text style={styles.timelineStatus}>{formatStatusLabel(entry.status)}</Text>
+                    <Text style={styles.timelineMeta}>{formatDateTime(entry.timestamp)}</Text>
+                    {entry.by ? <Text style={styles.timelineMeta}>By: {entry.by}</Text> : null}
+                    {entry.notes ? <Text style={styles.timelineNotes}>{entry.notes}</Text> : null}
+                  </View>
                 </View>
-                <View style={styles.timelineContent}>
-                  <Text style={styles.timelineStatus}>{formatStatusLabel(entry.status)}</Text>
-                  <Text style={styles.timelineMeta}>{formatDateTime(entry.timestamp)}</Text>
-                  {entry.by ? <Text style={styles.timelineMeta}>By: {entry.by}</Text> : null}
-                  {entry.notes ? <Text style={styles.timelineNotes}>{entry.notes}</Text> : null}
-                </View>
-              </View>
-            );
-          })}
-        </View>
+              );
+            })}
+          </View>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -767,6 +895,66 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', color: COLORS.navy, marginBottom: 2 },
   helperText: { fontSize: 12, color: COLORS.textMuted, lineHeight: 18, marginBottom: 4 },
   inputLabel: { fontSize: 12, fontWeight: '600', color: COLORS.text, marginTop: 4 },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    marginTop: 4,
+  },
+  dropdownLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  availDot: { width: 10, height: 10, borderRadius: 5 },
+  dropdownName: { fontSize: 14, fontWeight: '700', color: COLORS.navy },
+  dropdownMeta: { fontSize: 11, color: COLORS.textMuted, marginTop: 1 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  dropdownModal: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    gap: 8,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  dropdownModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.navy,
+    marginBottom: 4,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FFFFFF',
+  },
+  dropdownItemSelected: {
+    borderColor: COLORS.navy,
+    backgroundColor: '#F8FAFC',
+  },
+  dropdownItemDisabled: {
+    opacity: 0.5,
+  },
+  dropdownItemName: { fontSize: 14, fontWeight: '700', color: COLORS.navy },
+  dropdownItemMeta: { fontSize: 11, color: COLORS.textMuted },
   input: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -814,6 +1002,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sigLabel: { fontSize: 11, fontWeight: '700', color: COLORS.info, textTransform: 'uppercase' },
+  sigImage: { width: '100%', height: 72, marginVertical: 4 },
+  sigHint: { fontSize: 11, color: COLORS.warning, fontStyle: 'italic', marginVertical: 2 },
   sigName: { fontSize: 15, fontWeight: '800', color: COLORS.navy, fontStyle: 'italic' },
   sigLicense: { fontSize: 12, color: COLORS.navyLight },
   timelineRow: { flexDirection: 'row', gap: 12 },
