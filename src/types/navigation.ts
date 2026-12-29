@@ -9,6 +9,9 @@ export type AuthStackParamList = {
 export type DashboardStackParamList = {
   DashboardHome: undefined;
   RequestDetail: { requestId: string };
+  AdminUsers: undefined;
+  AdminCor: undefined;
+  AdminReports: undefined;
 };
 
 export type CertificatesStackParamList = {
@@ -20,5 +23,12 @@ export type MainTabParamList = {
   Dashboard: NavigatorScreenParams<DashboardStackParamList> | undefined;
   RequestCheckup: undefined;
   CertificatesTab: NavigatorScreenParams<CertificatesStackParamList>;
+  AdminUsersTab: undefined;
+  AdminCorTab: undefined;
+  AdminReportsTab: undefined;
+};
+
+export type AppStackParamList = {
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   Profile: undefined;
 };

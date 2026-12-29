@@ -1,12 +1,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CheckupRequest } from '../types/models';
+import { CheckupRequest, UserRole } from '../types/models';
 import { COLORS } from '../constants/theme';
 import { StatusBadge } from './StatusBadge';
 
 interface RequestCardProps {
   item: CheckupRequest;
+  viewerRole?: UserRole;
   onPress?: (item: CheckupRequest) => void;
 }
 
@@ -32,14 +33,49 @@ function getAccentColor(urgency: string): string {
   return COLORS.info;
 }
 
+function formatTimeAgo(iso: string): string {
+  const created = new Date(iso).getTime();
+  if (Number.isNaN(created)) return '';
+  const diffMin = Math.max(0, Math.floor((Date.now() - created) / 60_000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}
+
+function getQuickCtaLabel(status: string, viewerRole?: UserRole): string | null {
+  const s = status.toLowerCase();
+  if (viewerRole === 'doctor') {
+    if (s === 'awaiting_doctor_validation') return 'Review & Sign →';
+    if (s === 'pending') return 'Assign Nurse →';
+  }
+  if (viewerRole === 'personnel') {
+    if (s === 'assigned' || s === 'en_route' || s === 'in_progress' || s === 'returned_to_nurse') {
+      return 'Open Visit →';
+    }
+  }
+  return null;
+}
+
 /**
  * Memoized list item component (Performance Optimization criterion).
- * Prevents unnecessary re-renders inside FlatList when sibling items or parent state change.
  */
-export const RequestCard = React.memo(function RequestCard({ item, onPress }: RequestCardProps) {
+export const RequestCard = React.memo(function RequestCard({
+  item,
+  viewerRole,
+  onPress,
+}: RequestCardProps) {
   const formattedStatus = item.status.replace(/_/g, ' ');
   const dateLabel = new Date(item.createdAt).toLocaleDateString();
+  const timeAgo = formatTimeAgo(item.createdAt);
   const accent = getAccentColor(item.urgency);
+  const ctaLabel = getQuickCtaLabel(item.status, viewerRole);
+  const hasTemp =
+    item.temperature !== undefined &&
+    item.temperature !== null &&
+    String(item.temperature).trim() !== '';
 
   return (
     <Pressable
@@ -52,9 +88,13 @@ export const RequestCard = React.memo(function RequestCard({ item, onPress }: Re
       accessibilityRole="button"
       testID={`request-card-${item.id}`}
     >
+      {/* Top row: Request ID + Grouped Status & Urgency badges */}
       <View style={styles.header}>
         <Text style={styles.reqId}>{item.id}</Text>
-        <StatusBadge label={formattedStatus} tone={getStatusTone(item.status)} />
+        <View style={styles.badgeGroup}>
+          <StatusBadge label={formattedStatus} tone={getStatusTone(item.status)} />
+          <StatusBadge label={`${item.urgency} urgency`} tone={getUrgencyTone(item.urgency)} />
+        </View>
       </View>
 
       <Text style={styles.symptoms} numberOfLines={2}>
@@ -78,14 +118,27 @@ export const RequestCard = React.memo(function RequestCard({ item, onPress }: Re
             </Text>
           </View>
         ) : null}
+        {hasTemp ? (
+          <View style={styles.vitalPill}>
+            <Ionicons name="thermometer-outline" size={13} color={COLORS.danger} />
+            <Text style={styles.vitalText}>Reported Temp: {item.temperature}°C</Text>
+          </View>
+        ) : null}
       </View>
 
+      {/* Footer: Date + Time Elapsed on left, Action Pill or Chevron on right */}
       <View style={styles.footer}>
-        <StatusBadge label={`${item.urgency} urgency`} tone={getUrgencyTone(item.urgency)} />
-        <View style={styles.footerRight}>
-          <Text style={styles.date}>{dateLabel}</Text>
+        <Text style={styles.date}>
+          {dateLabel}
+          {timeAgo ? ` • ${timeAgo}` : ''}
+        </Text>
+        {ctaLabel ? (
+          <View style={styles.ctaPill} testID={`request-cta-${item.id}`}>
+            <Text style={styles.ctaPillText}>{ctaLabel}</Text>
+          </View>
+        ) : (
           <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
-        </View>
+        )}
       </View>
     </Pressable>
   );
@@ -94,7 +147,7 @@ export const RequestCard = React.memo(function RequestCard({ item, onPress }: Re
 const styles = StyleSheet.create({
   card: {
     backgroundColor: COLORS.card,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 15,
     marginBottom: 12,
     borderWidth: 1,
@@ -114,7 +167,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
   },
   reqId: {
@@ -122,6 +175,14 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textMuted,
     letterSpacing: 0.3,
+    marginTop: 2,
+  },
+  badgeGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 6,
+    flex: 1,
   },
   symptoms: {
     fontSize: 16,
@@ -130,7 +191,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   metaGroup: {
-    gap: 4,
+    gap: 5,
   },
   metaRow: {
     flexDirection: 'row',
@@ -142,6 +203,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.textMuted,
   },
+  vitalPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: COLORS.dangerSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    marginTop: 2,
+  },
+  vitalText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.danger,
+  },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -150,14 +227,22 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
-  },
-  footerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    gap: 8,
   },
   date: {
     fontSize: 12,
     color: COLORS.textMuted,
+    fontWeight: '500',
+  },
+  ctaPill: {
+    backgroundColor: COLORS.navy,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  ctaPillText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

@@ -1,12 +1,20 @@
 export type UserRole = 'requester' | 'personnel' | 'doctor' | 'admin';
+export type NurseAvailability = 'available' | 'dispatched' | 'day_off';
 
 export interface User {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  avatarUri?: string;
+  signatureUri?: string;
+  availabilityStatus?: NurseAvailability;
   status?: string;
   verificationStatus?: 'unverified' | 'pending' | 'verified' | 'rejected';
+  corFileName?: string;
+  corFileUri?: string;
+  corSubmittedAt?: string;
+  corRejectionReason?: string;
   studentId?: string;
   courseAndYear?: string;
   boardingHouse?: string;
@@ -53,6 +61,7 @@ export interface LocalNotification {
   title: string;
   message: string;
   requestId?: string;
+  actionType?: 'request' | 'cor_review' | 'cor_status';
   createdAt: string;
   read: boolean;
 }
@@ -76,6 +85,7 @@ export interface CheckupRequest {
   preferredTime?: string;
   status: RequestStatus | string;
   assignedTo?: string | null;
+  assignedNurseId?: string | null;
   nurseFindings?: NurseFindings;
   certificateId?: string | null;
   timeline?: TimelineEntry[];
@@ -85,6 +95,7 @@ export interface CheckupRequest {
 
 export interface MedicalCertificate {
   id: string;
+  userId?: string;
   verificationCode: string;
   requestId?: string;
   studentName: string;
@@ -101,6 +112,7 @@ export interface MedicalCertificate {
   issuerLicense?: string;
   approverName?: string;
   approverLicense?: string;
+  approverSignatureUri?: string;
   status: 'draft' | 'valid' | 'issued' | 'revoked' | string;
   isDraft?: boolean;
   isSigned?: boolean;

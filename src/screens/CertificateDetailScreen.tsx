@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { CertificatesStackParamList } from '../types/navigation';
 import { fetchCertificateById } from '../services/clinicalService';
@@ -10,8 +11,10 @@ import { useConfirmStore } from '../store/confirmStore';
 import { MedicalCertificate } from '../types/models';
 import { ErrorStateView, LoadingView } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
+import { SignatureImage } from '../components/SignatureImage';
 import { COLORS } from '../constants/theme';
 import { getCertificateBadge } from '../utils/helpers';
+import { buildCertificateQrPayload, exportCertificatePdf } from '../utils/certificatePdf';
 
 type Props = NativeStackScreenProps<CertificatesStackParamList, 'CertificateDetail'>;
 
@@ -21,13 +24,14 @@ export function CertificateDetailScreen({ route }: Props) {
   const revokeCert = useRequestStore((s) => s.revokeCert);
   const [cert, setCert] = useState<MedicalCertificate | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadCert = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchCertificateById(certId);
+      const data = await fetchCertificateById(certId, user);
       setCert(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load certificate.');
@@ -78,31 +82,27 @@ export function CertificateDetailScreen({ route }: Props) {
     });
   };
 
-  const handleExportSlip = async () => {
-    const summary = [
-      'USTP VILLANUEVA CAMPUS — OFFICIAL MEDICAL CERTIFICATE',
-      `Verification Code: ${cert.verificationCode}`,
-      `Student: ${cert.studentName}`,
-      `Diagnosis: ${cert.diagnosis || 'Pending'}`,
-      `Medication: ${cert.prescribedMedication || 'N/A'}`,
-      `Recommendations: ${cert.recommendations || 'N/A'}`,
-      `Excused Dates: ${cert.excusedDates || 'N/A'}`,
-      `Valid Until: ${cert.validUntil || 'N/A'}`,
-      `Signed By: ${cert.approverName || 'Pending'}`,
-      cert.integrityHash ? `SHA-256 Seal: ${cert.integrityHash}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    if (Platform.OS === 'web') {
-      window.alert(summary);
-      return;
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      await exportCertificatePdf(cert);
+      useToastStore
+        .getState()
+        .showPopup('PDF Ready', `Certificate ${cert.verificationCode} PDF exported.`, 'success');
+    } catch (err: unknown) {
+      useToastStore
+        .getState()
+        .showPopup(
+          'Export Failed',
+          err instanceof Error ? err.message : 'Could not export certificate PDF.',
+          'danger'
+        );
+    } finally {
+      setExportingPdf(false);
     }
-    await Share.share({
-      title: `VitaCall Medical Certificate (${cert.verificationCode})`,
-      message: summary,
-    });
   };
+
+  const qrPayload = buildCertificateQrPayload(cert.verificationCode);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -146,13 +146,44 @@ export function CertificateDetailScreen({ route }: Props) {
               : 'Pending'
           }
         />
+        {cert.approverSignatureUri ? (
+          <View style={styles.sigCard}>
+            <Text style={styles.sigCardLabel}>Physician Digital Signature</Text>
+            <SignatureImage uri={cert.approverSignatureUri} height={76} />
+            <Text style={styles.sigCardName}>{cert.approverName}</Text>
+          </View>
+        ) : null}
+
         {cert.integrityHash ? (
           <DetailRow label="SHA-256 Integrity Seal" value={cert.integrityHash} />
         ) : null}
 
         {!isRevoked && !cert.isDraft ? (
-          <Pressable style={styles.exportBtn} onPress={() => void handleExportSlip()}>
-            <Text style={styles.exportBtnText}>Share / Export Signed Certificate</Text>
+          <View style={styles.qrCard} testID="certificate-qr-box">
+            <QRCode
+              value={qrPayload}
+              size={156}
+              color={COLORS.navy}
+              backgroundColor="#FFFFFF"
+            />
+            <Text style={styles.qrCaption}>
+              Scan with VitaCall QR Verifier ({cert.verificationCode})
+            </Text>
+          </View>
+        ) : null}
+
+        {!isRevoked && !cert.isDraft ? (
+          <Pressable
+            style={[styles.exportBtn, exportingPdf && styles.disabled]}
+            onPress={() => void handleExportPdf()}
+            disabled={exportingPdf}
+            testID="download-pdf-button"
+          >
+            {exportingPdf ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.exportBtnText}>Download / Share Certificate PDF</Text>
+            )}
           </Pressable>
         ) : null}
 
@@ -227,6 +258,33 @@ const styles = StyleSheet.create({
   row: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 10, gap: 2 },
   rowLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
   rowValue: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  sigCard: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 12,
+    alignItems: 'center',
+    gap: 4,
+  },
+  sigCardLabel: { fontSize: 11, fontWeight: '700', color: COLORS.textMuted, textTransform: 'uppercase' },
+  sigCardImage: { width: '80%', height: 76 },
+  sigCardName: { fontSize: 13, fontWeight: '800', color: COLORS.navy },
+  qrCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+    marginTop: 6,
+  },
+  qrCaption: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textMuted,
+    textAlign: 'center',
+  },
   exportBtn: {
     backgroundColor: COLORS.navy,
     paddingVertical: 12,
@@ -234,6 +292,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 6,
   },
+  disabled: { opacity: 0.65 },
   exportBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   revokeBtn: {
     backgroundColor: COLORS.dangerSoft,

@@ -5,6 +5,7 @@ import {
   loginUser,
   logoutUser,
   registerStudent,
+  submitCorVerification,
   updateUserProfile,
 } from '../services/authService';
 
@@ -18,6 +19,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   updateProfile: (updates: Partial<User>) => Promise<void>;
+  submitCor: (corFile: { fileName: string; fileUri: string }) => Promise<void>;
   logout: () => Promise<void>;
   clearError: () => void;
 }
@@ -74,6 +76,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ user: updated, isSubmitting: false, error: null });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to update profile.';
+      set({ isSubmitting: false, error: message });
+      throw err;
+    }
+  },
+
+  submitCor: async (corFile) => {
+    const current = get().user;
+    if (!current) return;
+    set({ isSubmitting: true, error: null });
+    try {
+      const updated = await submitCorVerification(current.id, corFile);
+      set({ user: updated, isSubmitting: false, error: null });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to submit COR PDF.';
       set({ isSubmitting: false, error: message });
       throw err;
     }

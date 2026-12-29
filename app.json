@@ -23,7 +23,8 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -42,8 +43,23 @@
           "locationWhenInUsePermission": "Allow VitaCall to detect your boarding house location for off-site health checkups."
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F172A"
+        }
+      ],
       "expo-font",
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      "expo-sharing"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6d1bce02-187e-4db0-934b-17b7b95ed896"
+      }
+    }
   }
 }

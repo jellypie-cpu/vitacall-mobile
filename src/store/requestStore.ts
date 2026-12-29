@@ -44,7 +44,7 @@ interface RequestState {
   fetchDashboardData: (forceRefresh?: boolean) => Promise<void>;
   submitCheckup: (payload: CreateCheckupPayload) => Promise<CheckupRequest>;
   cancelRequest: (requestId: string, reason?: string) => Promise<CheckupRequest>;
-  assignNurse: (requestId: string, nurseName: string) => Promise<CheckupRequest>;
+  assignNurse: (requestId: string, nurse: { id: string; name: string }) => Promise<CheckupRequest>;
   setVisitStatus: (
     requestId: string,
     nextStatus: 'en_route' | 'in_progress'
@@ -175,12 +175,12 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     }
   },
 
-  assignNurse: async (requestId, nurseName) => {
+  assignNurse: async (requestId, nurse) => {
     const doctor = useAuthStore.getState().user;
     if (!doctor) throw new Error('Not signed in.');
     set({ submitting: true, error: null });
     try {
-      const updated = await assignRequestToNurse(requestId, doctor, nurseName);
+      const updated = await assignRequestToNurse(requestId, doctor, nurse);
       set((state) => ({
         requests: state.requests.map((r) => (r.id === requestId ? updated : r)),
         submitting: false,
@@ -199,6 +199,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     set({ submitting: true, error: null });
     try {
       const updated = await updateNurseVisitStatus(requestId, nurse, nextStatus);
+      if (nextStatus === 'en_route') {
+        useAuthStore.setState((s) =>
+          s.user ? { user: { ...s.user, availabilityStatus: 'dispatched' } } : s
+        );
+      }
       set((state) => ({
         requests: state.requests.map((r) => (r.id === requestId ? updated : r)),
         submitting: false,
@@ -217,6 +222,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     set({ submitting: true, error: null });
     try {
       const res = await recordNurseCheckup(requestId, nurse, findings);
+      useAuthStore.setState((s) =>
+        s.user && s.user.availabilityStatus === 'dispatched'
+          ? { user: { ...s.user, availabilityStatus: 'available' } }
+          : s
+      );
       set((state) => ({
         requests: state.requests.map((r) => (r.id === requestId ? res.request : r)),
         certificates: state.certificates.some((c) => c.id === res.certificate.id)
