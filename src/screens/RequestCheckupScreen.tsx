@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { MainTabParamList } from '../types/navigation';
@@ -61,9 +62,23 @@ const URGENCY_COLORS: Record<UrgencyLevel, { activeBg: string; softBg: string; b
 
 export function RequestCheckupScreen({ navigation }: Props) {
   const user = useAuthStore((s) => s.user);
+  const submitCor = useAuthStore((s) => s.submitCor);
+  const corSubmitting = useAuthStore((s) => s.isSubmitting);
   const requests = useRequestStore((s) => s.requests);
   const submitCheckup = useRequestStore((s) => s.submitCheckup);
   const submitting = useRequestStore((s) => s.submitting);
+
+  const [corFile, setCorFile] = useState<{ fileName: string; fileUri: string } | null>(
+    user?.corFileName && user?.corFileUri
+      ? { fileName: user.corFileName, fileUri: user.corFileUri }
+      : null
+  );
+  const [corError, setCorError] = useState<string | null>(null);
+
+  const isUnverifiedStudent =
+    user?.role === 'requester' &&
+    user.verificationStatus !== undefined &&
+    user.verificationStatus !== 'verified';
 
   const activeRequest = requests.find(
     (r) =>
@@ -187,6 +202,121 @@ export function RequestCheckupScreen({ navigation }: Props) {
       onConfirm: () => void performSubmit(),
     });
   };
+
+  const handlePickCorPdf = async () => {
+    setCorError(null);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+      const asset = result.assets[0];
+      const name = asset.name || 'COR.pdf';
+      if (!name.toLowerCase().endsWith('.pdf')) {
+        setCorError('Please select a valid PDF file (.pdf).');
+        return;
+      }
+      setCorFile({ fileName: name, fileUri: asset.uri });
+    } catch {
+      setCorError('Unable to open file picker. Please try again.');
+    }
+  };
+
+  const handleSubmitCor = async () => {
+    if (!corFile) {
+      setCorError('Please upload your Certificate of Registration (COR) PDF file first.');
+      return;
+    }
+    setCorError(null);
+    try {
+      await submitCor(corFile);
+      useToastStore
+        .getState()
+        .showPopup(
+          'COR PDF Submitted',
+          `${corFile.fileName} was sent to the Clinic Director for verification.`,
+          'info'
+        );
+    } catch (err: unknown) {
+      setCorError(err instanceof Error ? err.message : 'Could not submit COR PDF.');
+    }
+  };
+
+  if (isUnverifiedStudent) {
+    const isPending = user?.verificationStatus === 'pending';
+    const isRejected = user?.verificationStatus === 'rejected';
+    return (
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.corCard} testID="cor-verification-gate">
+          <View style={styles.corIconBadge}>
+            <Ionicons
+              name={isPending ? 'hourglass-outline' : 'document-attach-outline'}
+              size={28}
+              color={isPending ? COLORS.warning : COLORS.navy}
+            />
+          </View>
+          <Text style={styles.corTitle}>
+            {isPending
+              ? 'COR Verification Pending'
+              : isRejected
+              ? 'COR Verification Rejected'
+              : 'Upload Certificate of Registration (PDF)'}
+          </Text>
+          <Text style={styles.corSubtitle}>
+            {isPending
+              ? `Your COR PDF (${user?.corFileName || 'submitted.pdf'}) is waiting for approval by the Clinic Director (Admin). You can request a checkup once verified.`
+              : isRejected && user?.corRejectionReason
+              ? `Rejection reason: ${user.corRejectionReason}. Please upload a valid COR PDF file to re-apply.`
+              : 'New boarding students must upload their official USTP Certificate of Registration (COR) as a PDF file for Admin validation before requesting an off-site checkup.'}
+          </Text>
+
+          {corError ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{corError}</Text>
+            </View>
+          ) : null}
+
+          {!isPending ? (
+            <>
+              <Pressable
+                style={styles.uploadDropzone}
+                onPress={() => void handlePickCorPdf()}
+                testID="pick-cor-pdf-button"
+              >
+                <Ionicons name="cloud-upload-outline" size={26} color={COLORS.info} />
+                <Text style={styles.uploadTitle}>
+                  {corFile ? corFile.fileName : 'Tap to Choose COR PDF File'}
+                </Text>
+                <Text style={styles.uploadHint}>
+                  {corFile ? 'Tap to replace PDF file' : 'PDF format only (.pdf)'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.submitBtn, (!corFile || corSubmitting) && styles.disabled]}
+                onPress={() => void handleSubmitCor()}
+                disabled={!corFile || corSubmitting}
+                testID="submit-cor-button"
+              >
+                {corSubmitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitText}>Submit COR PDF for Admin Approval</Text>
+                )}
+              </Pressable>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -500,4 +630,39 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   reminderBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  corCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+    marginTop: 12,
+  },
+  corIconBadge: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: COLORS.goldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 4,
+  },
+  corTitle: { fontSize: 18, fontWeight: '800', color: COLORS.navy, textAlign: 'center' },
+  corSubtitle: { fontSize: 13, color: COLORS.textMuted, textAlign: 'center', lineHeight: 19 },
+  uploadDropzone: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: COLORS.info,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  uploadTitle: { fontSize: 14, fontWeight: '700', color: COLORS.navy, textAlign: 'center' },
+  uploadHint: { fontSize: 11, color: COLORS.textMuted },
 });
