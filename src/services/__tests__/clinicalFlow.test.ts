@@ -75,8 +75,12 @@ describe('VitaCall Flowchart End-to-End Local Flow', () => {
     expect(docNotifs.some((n) => n.requestId === req.id)).toBe(true);
 
     // 2. Doctor assigns nurse -> status Assigned
-    const assigned = await assignRequestToNurse(req.id, doctor, nurse.name);
+    const assigned = await assignRequestToNurse(req.id, doctor, {
+      id: nurse.id,
+      name: nurse.name,
+    });
     expect(assigned.status).toBe('assigned');
+    expect(assigned.assignedNurseId).toBe(nurse.id);
 
     // 3. Nurse updates visit to En Route, then In Progress
     const enRoute = await updateNurseVisitStatus(req.id, nurse, 'en_route');
